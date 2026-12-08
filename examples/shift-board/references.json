@@ -1,0 +1,31 @@
+{
+  "intendedResult": "A self-contained shift handoff board served over local HTTP. Operators add notes, move them from Open to Handed off, and see the same state after reloading the same browser. The workflow works entirely by keyboard.",
+  "resolutions": [
+    "Open notes have a visible Handoff button and visible keyboard focus. The desktop follows the mockup. At a narrow viewport the input row and panels may stack, while long content and its controls remain readable and reachable.",
+    "Start with an empty board. The mockup's sample notes illustrate occupied states and styling.",
+    "The reported audit issue concerns the drafting runner and imposes no requirement on the shift board."
+  ],
+  "obligations": [
+    {
+      "id": "V-board",
+      "anchor": "visual",
+      "standard": "Match the governing desktop mockup's dark green header, cream background, labeled side-by-side panels and note treatment when populated. Preserve clear hierarchy, note readability, and visible keyboard focus at narrow widths.",
+      "examination": "Render the actual board in a browser at 960 by 640 with sample notes on both sides. Compare with mockup-1.png. Inspect a narrow viewport and keyboard focus.",
+      "examiner": "Independent interface observer"
+    },
+    {
+      "id": "F-lifecycle",
+      "anchor": "functional",
+      "standard": "From a local HTTP origin, enter independent notes, hand off exactly the selected note, and reload to observe both notes' preserved text and statuses. Fulfill the workflow without a mouse or an external network dependency.",
+      "examination": "Run the delivered HTML in a clean browser context and exercise the defining workflow using fresh operator text.",
+      "examiner": "Independent browser workflow observer"
+    },
+    {
+      "id": "A-operator",
+      "anchor": "adversarial",
+      "standard": "A separate operator should be able to read and act on notes at narrow viewport widths, including long input, without losing state, obscuring controls, or making keyboard position ambiguous.",
+      "examination": "Independently inspect the actual delivered board and attempt realistic variations of note input, ordering, viewport, and keyboard navigation selected during the examination. Reject meaningful defects discovered in that surface.",
+      "examiner": "Independent operator-workflow reviewer"
+    }
+  ]
+}

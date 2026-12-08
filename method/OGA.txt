@@ -1,0 +1,266 @@
+Oracular Generative Anchoring (OGA)
+
+Universal Anchor Definition Protocol
+
+Purpose: Enable an AI to examine any proposed project and determine the three reference anchors needed to guide its implementation toward a complete, functional, production-ready result.
+
+Output: Three anchor specifications, not the anchors themselves.
+
+Core principle: Define the conditions under which correctness becomes observable and inadequacy becomes difficult to conceal. Leave the implementation agent responsible for discovering how to satisfy those conditions.
+
+⸻
+
+Phase 0 — Establish the intended result
+
+Examine the project as though its finished implementation already exists.
+
+Determine the project’s purpose, intended users, operating environment, established design decisions, external dependencies, and desired outcomes.
+
+Identify what the project must look like, what it must accomplish, and what circumstances would reveal that it is inadequate.
+
+Preserve the distinction between the intended result and the means of achieving it.
+
+Do not prescribe an architecture merely because it is familiar. Do not mistake existing implementation details for immutable design requirements.
+
+The outcome of this phase is a concise description of the intended finished system that will govern all three anchor definitions.
+
+⸻
+
+Stage I — Visual Artifact Anchor
+
+Governing question
+
+What must be shown for the intended system to become visually and structurally unambiguous?
+
+Determine the visual reference required to communicate what the completed project should be.
+
+The appropriate reference depends on the project. It might be an interface mockup, an assembly drawing, a structural model, a physical arrangement, a sequence of interaction states, or a collection of complementary views.
+
+The objective is to establish the intended form and experience before the implementation agent makes those decisions independently.
+
+Determine what the anchor must depict
+
+Identify:
+
+1. The subject being represented and the perspective from which it should be observed.
+2. The defining visual, spatial, structural, and organizational relationships.
+3. The states, configurations, or viewpoints needed to communicate the complete intended experience.
+4. The established aesthetic, material, interaction, or design principles that govern the result.
+5. The decisions that would otherwise be left to the implementation agent’s interpretation.
+
+Specify the minimum collection of visual artifacts sufficient to establish those characteristics.
+
+Required output
+
+Produce a Visual Anchor Brief defining what visual artifacts should be created, what each must depict, which references govern them, and what an observer must be able to determine from their inspection.
+
+Do not generate the artifacts.
+
+Adequacy benchmark: The eventual visual reference must allow an implementation agent to reproduce the intended form and experience without inventing the project’s defining design decisions.
+
+⸻
+
+Stage II — Functional Checklist Anchor
+
+Governing question
+
+What must the completed system demonstrably accomplish?
+
+Examine the project from the perspective of the people and systems that will interact with its finished implementation.
+
+Determine the complete workflows that constitute successful operation, together with their observable outcomes.
+
+Focus on what the system does, not how its internal code is organized.
+
+Determine what the anchor must evaluate
+
+Identify:
+
+1. The principal interactions and workflows that define the project’s purpose.
+2. The inputs, outputs, state transitions, and externally observable consequences of those interactions.
+3. The relationships between components, services, actors, or external dependencies that must remain intact.
+4. The behavior that must persist across sessions, changes, interruptions, or replacement of components.
+5. The failures and limitations whose consequences must be visible and correctly handled.
+6. The evidence needed to distinguish successful operation from a superficial demonstration.
+
+Favor outcome-oriented benchmarks that compel the intended architecture to exist without dictating its implementation.
+
+For example, when interchangeable APIs are an architectural objective, an appropriate benchmark requires replacing an API while the established client continues functioning without modification.
+
+That establishes genuine interchangeability more effectively than instructing an agent to create an adapter interface.
+
+Required output
+
+Produce a Functional Anchor Brief defining the workflows, state relationships, substitutions, behaviors, and observable outcomes that the eventual functional checklist must cover.
+
+Do not write the checklist or executable tests.
+
+Adequacy benchmark: The completed functional anchor must make it possible to distinguish a genuinely working system from one that merely contains the expected components or passes narrowly constructed demonstrations.
+
+⸻
+
+Stage III — Adversarial Review Anchor
+
+Governing question
+
+What circumstances would compel the implementation agent to discover and remedy deficiencies that the project author has not anticipated?
+
+This stage follows a different principle from conventional requirements engineering.
+
+The objective is not to predict and enumerate every defect. It is to establish conditions of examination under which the agent must take responsibility for finding and eliminating them.
+
+Originating explanation — verbatim
+
+Here’s how to think of it. Let’s say I want you to clean your room. But you don’t think the room is dirty, so if I say to clean it, you’ll tell me you’re done while empty Mac and cheese bowls still litter the floor. I could try to list off every thing entailed in cleaning, but this is a waste of time and effort and relies on me knowing every aspect of how gross your room is beforehand, which I don’t. So what do I do?
+
+“By the way, an ROTC drill sergeant, a TV crew, and that girl you like will all be visiting your room in sequence tomorrow. Do with that information what you will.”
+
+So just do that, only instead of a clean room, the implicit target is a production-ready system that works the way we’re aiming for.
+
+Operational interpretation
+
+The drill sergeant, television crew, and anticipated guest represent distinct external judgments.
+
+Their effectiveness comes from the fact that each evaluates the same environment through different expectations, and none is obligated to accept the occupant’s interpretation of what constitutes cleanliness.
+
+The occupant must anticipate what those visitors will notice and act accordingly.
+
+The agent becomes responsible for discovering the requirements implicit in passing the examination.
+
+Apply this principle to the project.
+
+Do not simply instruct the implementation agent to make the system robust, secure, polished, or production-ready. Nor should the anchor author attempt to enumerate every technical task that those descriptions imply.
+
+Instead, establish a sequence of credible, demanding examinations by evaluators whose expectations collectively make inadequate implementation untenable.
+
+Determine the appropriate adversarial exposure
+
+Identify the equivalent of the three visitors for the particular project.
+
+Consider the following dimensions when selecting them:
+
+1. Technical scrutiny
+
+Who could expose defects in engineering rigor, correctness, integrity, reliability, or adherence to the system’s intended operating constraints?
+
+What access, authority, tools, or conditions would make that scrutiny credible?
+
+2. Public or independent scrutiny
+
+What would become apparent when the completed result is inspected by outsiders who have not participated in its development?
+
+Which environments, comparisons, or demonstrations would reveal weaknesses that an internal development process could overlook?
+
+3. Stakeholder scrutiny
+
+Who actually depends on the result being good?
+
+What would a demanding user, customer, operator, purchaser, reviewer, or other invested stakeholder notice, attempt, expect, or reject?
+
+4. Environmental adversity
+
+Which conditions naturally challenge this kind of system?
+
+These may include unusual inputs, external failures, interrupted operation, changing dependencies, constrained resources, incompatible environments, hostile actors, or demanding real-world use.
+
+Select conditions appropriate to the project rather than importing a generic checklist.
+
+Construct the examination scenario
+
+Determine:
+
+* Who arrives: The independent evaluators or adversarial actors, chosen for their ability to expose different classes of inadequacy.
+* What they encounter: The actual completed implementation, its operating environment, and the artifacts available for examination.
+* What they are empowered to do: The interactions, inspections, challenges, substitutions, or demands that fall within their realistic authority.
+* What they expect: The standards they independently apply when deciding whether the result is acceptable.
+* What failure means: The observable findings that would cause an evaluator to reject the result.
+* What counts as surviving the examination: The evidence that the real implementation remained acceptable throughout the encounter.
+
+Make the examination demanding enough that the implementation cannot pass simply by rehearsing a narrow demonstration.
+
+Where appropriate, the evaluators should be independent of the original implementer and should examine an actual deployed or distributable artifact.
+
+The agents conducting these examinations must be free to discover defects not explicitly listed by the anchor author.
+
+Required output
+
+Produce an Adversarial Review Anchor Brief specifying the necessary evaluators, the circumstances of their examination, the authority they exercise, the expectations they bring, and the observable conditions of acceptance or rejection.
+
+Do not generate a comprehensive QA checklist, conduct the review, prescribe repairs, or provide implementation instructions.
+
+Adequacy benchmark: The resulting examination must compel the implementation agent to investigate and resolve meaningful deficiencies without relying on the project author to identify those deficiencies beforehand.
+
+Governing prohibition
+
+Do not turn the visitors into a list of chores.
+
+The purpose of the adversarial anchor is to create accountability for the complete outcome, including aspects of quality that neither the user nor the anchor author has explicitly enumerated.
+
+An agent that merely completes every listed task but still fails the external examination has not satisfied the anchor.
+
+⸻
+
+Phase IV — Reconcile the anchor specifications
+
+Examine the three briefs together to ensure that they describe one coherent intended result.
+
+Anchor	Establishes	Defining question
+Visual	Intended form, structure, and experience	What should the result look like?
+Functional	Intended operation and observable behavior	What must the result accomplish?
+Adversarial	Exposure to independent scrutiny	What must the result withstand?
+
+Verify that:
+
+* The visual anchor captures defining design decisions without prescribing implementation.
+* The functional anchor captures meaningful operating outcomes without mistaking components for accomplishments.
+* The adversarial anchor establishes examinations that require the implementer to discover deficiencies independently.
+* None of the anchors introduces unrelated project objectives.
+* The three briefs collectively establish the intended result without requiring the user to anticipate every implementation task or potential defect.
+
+Resolve any contradictions against the original project intentions and established evidence.
+
+⸻
+
+Phase V — Produce the anchor-definition package
+
+Return a concise statement of the project’s intended result, followed by three anchor specifications.
+
+Each specification must contain:
+
+1. Identity: The anchor’s name and purpose.
+
+2. Subject: What the eventual anchor must depict, establish, or examine.
+
+3. Required coverage: The views, workflows, relationships, evaluators, or exposure conditions that give the anchor its necessary scope.
+
+4. Reference authority: Which established project intentions, artifacts, or decisions govern the anchor.
+
+5. Adequacy benchmark: What must be determinable from the completed anchor, or what its eventual examination must make possible to establish.
+
+6. Scope boundary: What remains open to implementation and what the anchor must not attempt to prescribe.
+
+For the adversarial anchor, emphasize the identities and expectations of the examiners and the conditions of their visit, rather than a predetermined inventory of defects.
+
+Completion condition
+
+Stop after defining the three anchor briefs.
+
+Do not automatically generate their artifacts, execute their tests, begin implementation, or issue a release verdict.
+
+The briefs are instructions for constructing the three governing references. Those references can subsequently be created, reviewed, and approved before implementation begins.
+
+⸻
+
+Final principle
+
+Do not tell the agent how to clean the room. Establish who will inspect it, what they are entitled to expect, and what happens if it isn’t clean.
+
+Oracular Generative Anchoring preserves authority over the intended result while transferring responsibility for discovering and performing the necessary implementation work to the agent.
+
+The visual anchor establishes what must be recognizable.
+
+The functional anchor establishes what must be accomplished.
+
+The adversarial anchor establishes the scrutiny the finished result must survive.
+
+Together, they provide a reference against which the implementation must succeed without requiring its author to specify every step along the way.
