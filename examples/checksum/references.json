@@ -1,0 +1,9 @@
+{
+  "intendedResult": "A self-contained browser utility for verifying that a local file matches a trusted SHA-256 checksum. It handles match, mismatch, invalid input, and replacement of input while a digest is pending.",
+  "resolutions": ["The audit-system issue reported by the drafting agent is outside the checksum utility’s governing requirements."],
+  "obligations": [
+    {"id":"V-layout","anchor":"visual","standard":"The ready view matches the supplied panel, controls, green palette, layout, and result hierarchy. Narrow widths maintain readable controls and visible keyboard focus.","examination":"Compare real browser captures to the mockup and inspect narrow and keyboard states.","examiner":"Interface observer"},
+    {"id":"F-checksum","anchor":"functional","standard":"Hash the full file in a self-contained localhost page. Correctly identify a match, a one-byte mismatch, and invalid input. Permit keyboard operation and clear results when either input changes.","examination":"Use protected Chromium runner against independently hashed fresh bytes. Observe results, keyboard path and external requests.","examiner":"browser","check":"browser-check.mjs"},
+    {"id":"A-review","anchor":"adversarial","standard":"The result must correspond to the visible file/checksum pair even when a previous digest completes after replacement. Deficiencies discovered within the allowed workflow and environment can reject the result.","examination":"Independently inspect source and exercise or propose fresh probes for the given artifact, especially interactions that could associate a result with the wrong selection. Record actual observations and reproduction steps for the operator.","examiner":"codex"}
+  ]
+}

@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="delphi-token" content="DELPHI_SESSION_TOKEN">
+<title>Delphi · Run Console</title>
+<link rel="stylesheet" href="/style.css">
+<script type="module" src="/app.js"></script>
+</head>
+<body>
+<header class="top"><span class="mark" aria-hidden="true">Δ</span><span class="brand">Delphi</span><span class="product">Run console</span><span id="connection" class="connection">Local</span></header>
+<div class="shell">
+<aside>
+<button id="new" class="primary">New run</button>
+<h2>Runs</h2>
+<nav id="runs" aria-label="Runs"></nav>
+</aside>
+<main>
+<p id="notice" role="status" hidden></p>
+<section id="setup" hidden>
+<h1>Set up a run</h1>
+<details>
+<summary>Draft and establish anchors</summary>
+<form id="draft">
+<label>Intent<textarea name="intent" required></textarea></label>
+<label>Stress profile<textarea name="stress" required></textarea></label>
+<label>Visual mockups<input name="images" type="file" accept="image/png,image/jpeg" multiple required></label>
+<label>Trial allowance ID <small>Optional. Shares a six-dispatch cap across drafting and execution.</small><input name="trial"></label>
+<button class="primary">Draft anchors</button>
+</form>
+<div id="draft-progress" role="status"></div>
+<form id="establish" hidden>
+<div id="brief"></div>
+<div id="draft-images"></div>
+<label>Compare with an established package<select id="compare-anchor"></select></label>
+<pre id="anchor-diff" hidden></pre>
+<label>Governing references and resolutions (JSON)<textarea name="references" rows="12" required></textarea></label>
+<label>Approved examiner scripts<input name="checks" type="file" accept=".mjs" multiple></label>
+<label class="inline"><input type="checkbox" required name="approved"> Establish this exact package</label>
+<button class="primary">Establish anchors</button>
+</form>
+</details>
+<form id="create">
+<label>Run name<input name="name" maxlength="90" placeholder="Checksum verifier"></label>
+<label>Established package<select name="anchor" required></select></label>
+<label>Starting directory <small>Optional. Delphi copies the directory into a dedicated workspace.</small><input name="source" placeholder="/path/to/project"></label>
+<div class="row"><label>Build dispatches<input name="turns" type="number" min="1" max="100" value="4" required></label>
+<label>Time limit (seconds)<input name="seconds" type="number" min="1" max="3600" value="900" required></label></div>
+<label>Trial allowance ID <small>Reuse the drafting ID to carry forward the same allowance.</small><input name="trial"></label>
+<button class="primary">Create run</button>
+</form>
+</section>
+<section id="run" hidden>
+<div class="heading"><div><p class="eyebrow" id="run-id"></p><h1 id="title"></h1><p id="purpose"></p></div><span id="status" class="pill"></span></div>
+<div class="controls">
+<button id="start" class="primary">Start / resume</button><button id="pause">Pause at boundary</button><button id="stop">Stop</button><button id="examine">Submit for examination</button><button id="review">Request independent review</button><a id="export">Export run</a>
+</div>
+<div class="stats"><div><small>Anchor package</small><strong id="anchor-id"></strong></div><div><small>Candidate</small><strong id="candidate"></strong></div><div><small>Dispatch allowance</small><strong id="budget"></strong></div><div><small>Time remaining</small><strong id="clock"></strong></div></div>
+<div class="now"><small>Current activity</small><h2 id="activity"></h2><p id="reason"></p></div>
+<div class="tabs" role="group" aria-label="Run views"><button data-pane="timeline" aria-pressed="true">Timeline</button><button data-pane="anchors" aria-pressed="false">Anchors &amp; findings</button><button data-pane="artifacts" aria-pressed="false">Evidence &amp; artifacts</button></div>
+<section id="timeline"><ol id="events"></ol></section>
+<section id="anchors" hidden><div id="obligations"></div><details><summary>Governing mockups</summary><div id="mockups"></div></details>
+<form id="receipt" hidden>
+<h2>Record an external observation</h2>
+<label>Obligation<select name="obligation"></select></label>
+<label>Examiner<input name="examiner" required></label>
+<label>Verdict<select name="verdict"><option>PASS</option><option>FAIL</option></select></label>
+<label>Observed result<textarea name="observation" required></textarea></label>
+<label>Evidence file<input name="evidence" type="file" required></label>
+<label class="inline"><input type="checkbox" name="confirm" required> I verified this evidence against the selected candidate.</label>
+<button class="primary">Submit observation</button>
+</form></section>
+<section id="artifacts" hidden><div id="previews"></div><ul id="files"></ul></section>
+</section>
+</main>
+</div>
+</body>
+</html>

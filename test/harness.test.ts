@@ -104,7 +104,7 @@ test('external observations apply only to the exact examined candidate', async (
     const { state: complete, directory } = await generate(agent, { ...options, prior, receipts });
     assert.equal(complete.status, 'complete');
     assert.equal(complete.turns, 0);
-    assert.equal(readFileSync(join(directory, 'external-A.evidence'), 'utf8'), 'Observed evidence');
+    assert.equal(readFileSync(join(directory, complete.evidence.find(item => item.obligation === 'A')!.record!), 'utf8'), 'Observed evidence');
     writeFileSync(join(workspace, 'additional.txt'), 'Candidate has changed');
     const { state: changed } = await generate(agent, { ...options, prior, receipts });
     assert.equal(changed.status, 'partial');

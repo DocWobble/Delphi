@@ -83,10 +83,10 @@ export function contract(value: unknown): Contract {
     if (!kinds.includes(anchor)) throw new Error('Unknown anchor');
     const check = item.check === undefined ? undefined : required(item.check, 'check');
     const examiner = required(item.examiner, 'examiner');
-    if (check !== undefined && (examiner !== 'local' || !/^[A-Za-z0-9_-]+\.mjs$/.test(check))) {
+    if (check !== undefined && (!['local', 'browser', 'codex'].includes(examiner) || !/^[A-Za-z0-9_-]+\.mjs$/.test(check))) {
       throw new Error('Checks must be named local .mjs files');
     }
-    if (examiner === 'local' && !check) throw new Error('Local examination requires a check');
+    if (['local', 'browser'].includes(examiner) && !check) throw new Error('Local examination requires a check');
     return {
       id, anchor, check, examiner,
       standard: required(item.standard, 'standard'),

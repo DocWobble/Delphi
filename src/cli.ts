@@ -16,7 +16,7 @@ const args = parseArgs({ allowPositionals: true, options: {
   approve: { type: 'boolean' }, anchor: { type: 'string' }, workspace: { type: 'string' },
   agent: { type: 'string', default: 'codex' }, turns: { type: 'string', default: '12' },
   seconds: { type: 'string', default: '900' }, run: { type: 'string' }, receipts: { type: 'string' },
-  locked: { type: 'boolean' }
+  locked: { type: 'boolean' }, port: { type: 'string', default: '4317' }, body: { type: 'string' }
 }});
 const [command, subcommand] = args.positionals;
 const flags = args.values;
@@ -45,8 +45,39 @@ async function main() {
       'anchor establish --draft DIR --references FILE --approve',
       'generate --anchor ID --workspace DIR [--agent codex|/absolute/adapter] [--turns 12] [--seconds 900]',
       'resume --run ID --receipts FILE --approve [--turns 12] [--seconds 900]',
-      'status --run ID'
+      'status --run ID',
+      'console [--port 4317]',
+      'run list|create|show|start|pause|stop|examine|review|receipt|export [--run ID] [--body FILE] [--out FILE]'
     ].join('\n'));
+    return;
+  }
+  if (command === 'run') {
+    const { consoleCommand } = await import('./console-client.ts');
+    await consoleCommand(flag(subcommand, 'run subcommand'), {
+      port: boundedInt(flags.port, 1, 65535), run: flags.run, body: flags.body, out: flags.out
+    });
+    return;
+  }
+  if (command === 'console' && flags.locked) {
+    const { serve } = await import('./console.ts');
+    const app = await serve(store, boundedInt(flags.port, 0, 65535));
+    console.log(app.url);
+    let closing = false;
+    const close = () => {
+      if (closing) return;
+      closing = true;
+      void app.close().catch(error => { console.error(String(error)); process.exitCode = 1; });
+    };
+    process.once('SIGINT', close).once('SIGTERM', close);
+    return;
+  }
+  if (command === 'console') {
+    privateDir(store);
+    const child = spawn('flock', ['--no-fork', '--nonblock', join(store, 'console.lock'),
+      process.execPath, ...process.execArgv, ...process.argv.slice(1), '--locked'], { stdio: 'inherit' });
+    process.once('SIGINT', () => child.kill('SIGINT'));
+    process.once('SIGTERM', () => child.kill('SIGTERM'));
+    process.exitCode = await new Promise<number>(resolve => child.once('exit', code => resolve(code ?? 1)));
     return;
   }
   if (flags.agent !== 'codex' && !isAbsolute(flags.agent)) throw new Error('Use codex or an absolute path to a trusted adapter executable');

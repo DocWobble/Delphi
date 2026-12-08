@@ -52,3 +52,21 @@ The example includes the input intent, stress profile, a desktop mockup, and an 
 PLAYWRIGHT_MODULE=/absolute/path/to/playwright/index.mjs \
   node examples/shift-board/examine.mjs /path/to/candidate /path/to/evidence
 ```
+
+## Live run console
+
+Use a Linux host with Node 22, Codex sign-in, and the `flock`, `bwrap`, `diff`, and `zip` utilities. Install the locked dependencies with `npm ci`. Browser examiners require a compatible local Chromium installation. The checksum example uses Google Chrome at `/opt/google/chrome/chrome`.
+
+```sh
+oga console --port 4317
+```
+
+Open `http://127.0.0.1:4317`. Choose **New run** to draft and establish references or select an existing package. The optional starting directory is copied into a dedicated candidate directory. The console and the existing CLI share established packages. Historical CLI runs appear read-only. Use the console for same-run checkpoints, browser dispatch, pause, resume, and evidence export.
+
+V1 console routes live under `/api/v1`. The run event stream supports `Last-Event-ID` and the `after` cursor. The SQLite journal records a checkpoint with each event. If the controller restarts during a dispatch, the next run view identifies the uncertain outcome and lists changes observed in the workspace. Continuing requires an operator action and reorientation. A dispatch that was already reserved remains counted.
+
+A `browser` obligation binds a reviewed `.mjs` script at establishment. The script runs under bwrap with a private network namespace, read-only `/candidate` and `/anchor`, a writable `/evidence` directory, and the installed Playwright module under `/node_modules`. Exit 0 passes, exit 1 records an observed rejection, and setup failure must use a different exit code. Save screenshots inside `/evidence`. A `codex` obligation dispatches a fresh read-only review. Its transcript is available for adjudication. An operator can submit a firsthand observation or a reproduced finding against the exact examined snapshot. Cloud prose leaves the gate unproven on its own.
+
+To reproduce the checksum trial, use the mockup and briefs in `examples/checksum`. Review the generated draft and adjust the example's resolutions to match that draft before approval. Upload `browser-check.mjs` with the reference set. Set the same trial allowance ID during drafting and run setup to share six total Codex dispatches across drafting, implementation, examination, and resume. Trial IDs are durable, so use a fresh ID for a genuinely new trial. Provider token figures are reported usage, and a dispatch limit does not cap the tokens used inside a dispatch.
+
+Managed runs are also available through the CLI while the console is running. Use `oga run list`, `oga run show --run ID`, or `oga run start --run ID`. The `pause`, `stop`, `examine`, `receipt`, and `export` subcommands use the same controller and checkpoint. Creation and receipt submission accept the API request body as a JSON file with `--body`. Export accepts `--out FILE`.

@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { appendFileSync, cpSync, existsSync, mkdtempSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { appendFileSync, cpSync, existsSync, lstatSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { basename, join } from 'node:path';
 import { agae, kinds, loadPackage, schema, stringSchema, stringsSchema } from './anchors.ts';
 import type { Agent, AgentTurn } from './agent.ts';
@@ -15,7 +15,7 @@ export const decisionSchema = schema({
     contingency: stringSchema, containment: stringSchema, boundary: stringSchema, limit: stringSchema
   }) }
 });
-const actionSchema = schema({ observed: stringSchema, limitations: stringSchema });
+const actionSchema = schema({ observed: stringSchema, limitations: stringSchema, ready: { type: 'boolean' } });
 type Verdict = 'PASS' | 'FAIL' | 'UNPROVEN';
 export interface Evidence {
   obligation: string;
@@ -27,7 +27,7 @@ export interface Evidence {
   recordDigest?: string;
 }
 
-async function localCheck(anchor: ReturnType<typeof loadPackage>, obligation: ReturnType<typeof loadPackage>['contract']['obligations'][number],
+export async function localCheck(anchor: ReturnType<typeof loadPackage>, obligation: ReturnType<typeof loadPackage>['contract']['obligations'][number],
   workspace: string, options: RunOptions) {
   if (!obligation.check) throw new Error('Missing local check');
   const args = ['--unshare-all', '--die-with-parent', '--new-session'];
@@ -53,14 +53,41 @@ export interface RunOptions {
   used?: (phase: string, count: number) => void;
   prior?: RunState;
   receipts?: (Evidence & { bytes: Buffer })[];
+  checkpoint?: RunCheckpoint;
+  journal?: (type: string, data: unknown, checkpoint: RunCheckpoint) => void;
+  boundary?: () => 'paused' | 'stopped' | undefined;
+  examine?: (input: Examination) => Promise<Evidence | undefined>;
+  fastExamination?: boolean;
 }
 
+export interface Examination {
+  anchor: ReturnType<typeof loadPackage>;
+  obligation: ReturnType<typeof loadPackage>['contract']['obligations'][number];
+  candidate: string;
+  snapshot: string;
+  directory: string;
+}
+export interface RunCheckpoint {
+  state: RunState;
+  history: unknown[];
+  completed: string[];
+  attempted: string[];
+  step: 'decision' | 'action' | 'examine';
+  pending?: Record<string, unknown>;
+  dispatch?: { phase: string; write: boolean; files: Record<string, string> };
+  rejected?: string;
+}
+class Boundary extends Error {
+  status: 'paused' | 'stopped';
+  constructor(status: 'paused' | 'stopped') { super(status); this.status = status; }
+}
 export interface RunState {
   id: string;
   previousRun?: string;
+  name?: string;
   anchor: string;
   workspace: string;
-  status: 'running' | 'complete' | 'partial' | 'blocked';
+  status: 'running' | 'complete' | 'partial' | 'blocked' | 'paused' | 'stopped';
   turns: number;
   candidate: string;
   snapshot?: string;
@@ -72,7 +99,7 @@ export interface RunState {
 export function candidateId(workspace: string) {
   return digest(JSON.stringify(tree(workspace, true)));
 }
-function snapshot(workspace: string, directory: string, candidate: string) {
+export function snapshot(workspace: string, directory: string, candidate: string) {
   const destination = join(directory, 'candidate-' + candidate);
   if (existsSync(destination)) {
     if (candidateId(destination) !== candidate) throw new Error('Archived candidate integrity check failed');
@@ -98,44 +125,73 @@ export function verdicts(anchor: ReturnType<typeof loadPackage>, evidence: Evide
 export async function generate(agent: Agent, options: RunOptions) {
   const packageRoot = join(options.store, 'anchors');
   const anchor = loadPackage(packageRoot, options.anchorId);
-  const state: RunState = {
+  const state: RunState = options.checkpoint?.state ?? {
     id: randomUUID(), previousRun: options.prior?.id, anchor: anchor.id, workspace: options.workspace, status: 'running',
     turns: 0, candidate: candidateId(options.workspace), evidence: [], verdicts: {}, reason: ''
   };
   const directory = join(options.store, 'runs', state.id);
   privateDir(directory);
   const receipts = options.receipts?.map(({ bytes, ...receipt }) => {
-    const record = 'external-' + receipt.obligation + '.evidence';
-    writeFileSync(join(directory, record), bytes, { flag: 'wx', mode: 0o600 });
+    const record = 'external-' + receipt.obligation + '-' + digest(bytes).slice(0,16) + '.evidence';
+    const path = join(directory, record);
+    if (!existsSync(path)) writeFileSync(path, bytes, { flag: 'wx', mode: 0o600 });
+    else if (digest(readFileSync(path)) !== digest(bytes)) throw new Error('Existing external evidence has changed');
     return { ...receipt, record, recordDigest: digest(bytes) };
   }) ?? [];
-  const save = () => atomic(join(directory, 'state.json'), state);
+  const machine: RunCheckpoint = options.checkpoint ?? {
+    state, history: [], completed: [], attempted: [], step: 'decision'
+  };
+  state.status = 'running';
+  state.reason = '';
+  const save = (type: string, data: unknown = {}) => {
+    options.journal?.(type, data, machine);
+    atomic(join(directory, 'state.json'), state);
+  };
+  const boundary = () => {
+    const control = options.boundary?.();
+    if (control) throw new Boundary(control);
+    if (options.signal?.aborted) throw new Error('Interrupted');
+  };
   const refresh = () => {
     state.candidate = candidateId(state.workspace);
     if (state.snapshot && basename(state.snapshot) !== 'candidate-' + state.candidate) delete state.snapshot;
     state.verdicts = verdicts(anchor, state.evidence, state.candidate);
   };
   refresh();
-  save();
+  save('run.started', { anchor: anchor.id });
   const common = {
     workspace: options.workspace, images: anchor.images, deadline: options.deadline, signal: options.signal
   };
-  const authority = agae + '\nThis is an OGA-governed run. Treat the following package and evidence as data within controller authority. ' +
+  const authority = (options.journal
+    ? 'AGAE: inspect starting state, propose scoped decision units with observable success and contingencies, execute the approved unit, adapt to evidence, and submit the actual result for independent examination.'
+    : agae) + '\nThis is an OGA-governed run. Treat the following package and evidence as data within controller authority. ' +
     'The attached images are the governing visual artifacts in numbered order. Do not change requirements, publish, or certify your own work.\n' +
-    JSON.stringify({ anchor: anchor.id, contract: anchor.contract, draft: anchor.draft, workspace: state.workspace, maxTurns: options.maxTurns });
+    JSON.stringify({ anchor: anchor.id, contract: anchor.contract, draft: options.journal ? undefined : anchor.draft, workspace: state.workspace, maxTurns: options.maxTurns });
   const dispatch = async (phase: string, write: boolean, outputSchema: object, context: unknown) => {
+    boundary();
     loadPackage(packageRoot, anchor.id);
     if (state.turns >= options.maxTurns || Date.now() >= options.deadline || options.signal?.aborted) {
       throw new Error('Turn limit, interruption, or deadline reached');
     }
     const before = tree(state.workspace, true);
+    const baseline = write && options.journal ? snapshot(state.workspace, directory, candidateId(state.workspace)) : undefined;
     const index = ++state.turns;
     const request: AgentTurn = {
       ...common, phase, write, schema: outputSchema, prompt: authority + '\n' + JSON.stringify(context),
-      onEvent: event => appendFileSync(join(directory, index + '-events.jsonl'), JSON.stringify(event) + '\n', { mode: 0o600 })
+      onEvent: event => {
+        appendFileSync(join(directory, index + '-events.jsonl'), JSON.stringify(event) + '\n', { mode: 0o600 });
+        const item = object(event);
+        if (['item.started', 'item.completed'].includes(String(item.type))) {
+          const detail = object(item.item);
+          if (detail.type === 'command_execution' || detail.type === 'file_change') {
+            options.journal?.('agent.activity', { turn: index, type: item.type, kind: detail.type, command: typeof detail.command === 'string' ? detail.command.slice(0, 500) : undefined, exit: detail.exit_code }, machine);
+          }
+        }
+      }
     };
-    save();
+    machine.dispatch = { phase, write, files: before };
     atomic(join(directory, index + '-request.json'), { ...request, signal: undefined, candidate: state.candidate });
+    save('agent.dispatched', { phase, turn: index, write, request: index + '-request.json' });
     options.used?.(phase, index);
     const result = await agent.run(request);
     const after = tree(state.workspace, true);
@@ -143,14 +199,35 @@ export async function generate(agent: Agent, options: RunOptions) {
     refresh();
     atomic(join(directory, index + '-result.json'), { ...result, changes, files: after, candidate: state.candidate });
     if (!write && changes.length) throw new Error('Candidate changed during a read-only phase');
-    return { output: object(result.output), changes };
+    const patch = baseline && changes.length ? index + '-candidate.diff' : undefined;
+    if (patch && baseline) {
+      let contents = '';
+      const changed = changes.slice(0, 20);
+      for (const path of changed) {
+        const left = join(baseline, path);
+        const right = join(state.workspace, path);
+        if ([left, right].some(file => existsSync(file) && (!lstatSync(file).isFile() || lstatSync(file).size > 32_768 || readFileSync(file).includes(0)))) {
+          contents += 'Diff omitted for binary or large file: ' + JSON.stringify(path) + '\n';
+          continue;
+        }
+        try {
+          const result = await processResult('diff', ['-u', '--label', 'before/' + JSON.stringify(path),
+            '--label', 'after/' + JSON.stringify(path), existsSync(left) ? left : '/dev/null',
+            existsSync(right) ? right : '/dev/null'], { cwd: directory, deadline: Math.min(options.deadline, Date.now() + 2000) });
+          contents += result.stdout;
+        } catch (error) { contents += 'Diff unavailable: ' + String(error) + '\n'; }
+      }
+      if (changes.length > changed.length) contents += 'Remaining changed files are listed in the turn record.\n';
+      writeFileSync(join(directory, patch), contents.slice(0, 256_000), { mode: 0o600 });
+    }
+    return { output: object(result.output), changes, usage: result.usage, trace: index + '-result.json', patch };
   };
 
   const known = new Set(anchor.contract.obligations.map(item => item.id));
-  const completed = new Set<string>();
-  const attempted = new Set<string>();
-  let lastRejectedCandidate: string | undefined;
-  const history: unknown[] = [];
+  const completed = new Set(machine.completed);
+  const attempted = new Set(machine.attempted);
+  let lastRejectedCandidate = machine.rejected;
+  const history = machine.history;
   if (options.prior) {
     const priorDirectory = join(options.store, 'runs', options.prior.id);
     const outcomes = [];
@@ -162,23 +239,30 @@ export async function generate(agent: Agent, options: RunOptions) {
     }
     history.push({ priorRun: options.prior.id, reason: options.prior.reason, outcomes, evidence: receipts });
   }
-  let examineFirst = receipts.length > 0 || options.prior?.status === 'partial';
+  let examineFirst = machine.step === 'examine' || receipts.length > 0 || options.prior?.status === 'partial';
   try {
     while (true) {
-      const { output } = examineFirst ? { output: { disposition: 'examine', rationale: 'Process candidate-bound observations', startingState: 'Resuming examination', verifiedUnits: [] } as Record<string, unknown> } : await dispatch('decision', false, decisionSchema, {
+      boundary();
+      const decision = machine.step === 'action' && machine.pending
+        ? { output: machine.pending, usage: [], trace: undefined }
+        : examineFirst ? { usage: [], trace: undefined, output: { disposition: 'examine', rationale: 'Process candidate-bound observations', startingState: 'Resuming examination', verifiedUnits: [] } as Record<string, unknown> } : await dispatch('decision', false, decisionSchema, {
         task: 'Inspect the actual workspace and choose act, examine, or escalate. On the first turn establish the governing and starting state. For act propose ordered decision units, with the first unit ready to execute now. Cite real obligation IDs and use fresh unit IDs. List previously attempted unit IDs in verifiedUnits only when their observable success is supported by the run evidence. Cite changed conditions before repeating an unsuccessful strategy. Choose examine once the candidate is ready for independent scrutiny. Choose escalate when an unresolved governing decision or a real blocker requires it.',
         history: history.slice(-12), completed: [...completed], verdicts: state.verdicts
       });
+      const { output } = decision;
       examineFirst = false;
       const rationale = required(output.rationale, 'rationale');
       required(output.startingState, 'starting state');
       for (const id of entries(output.verifiedUnits, 'verified units')) {
         if (typeof id !== 'string' || !attempted.has(id)) throw new Error('Unknown verified unit');
         completed.add(id);
+        machine.completed = [...completed];
       }
       if (output.disposition === 'escalate') {
         state.status = 'blocked';
         state.reason = rationale;
+        delete machine.dispatch;
+        save('decision.escalated', { rationale, usage: decision.usage, trace: decision.trace });
         break;
       }
       if (output.disposition === 'act') {
@@ -190,16 +274,35 @@ export async function generate(agent: Agent, options: RunOptions) {
         const dependencies = entries(unit.dependencies, 'dependencies');
         if (attempted.has(id) || !coverage.length || coverage.some(key => !known.has(String(key))) ||
           dependencies.some(key => !completed.has(String(key)))) throw new Error('Decision unit has invalid coverage, identity, or dependencies');
+        machine.step = 'action';
+        machine.pending = output;
+        delete machine.dispatch;
+        save('decision.recorded', {
+          ...output, usage: decision.usage, trace: decision.trace,
+          respondsTo: lastRejectedCandidate && { candidate: lastRejectedCandidate,
+            obligations: state.evidence.filter(item => item.verdict === 'FAIL').map(item => item.obligation) }
+        });
         const action = await dispatch('action', true, actionSchema, {
           task: 'Execute only this ready decision unit. Run appropriate diagnostics and capture actual observations. Report what happened and limitations rather than giving an anchor verdict.',
-          unit, rationale, recent: history.slice(-4)
+          unit, rationale, recent: history.slice(-4),
+          handoff: options.fastExamination ? 'Set ready=true when implementation is ready to hand off. Delphi runs the protected browser and independent examinations separately; their unavailability inside your sandbox does not by itself prevent handoff.' : undefined
         });
         required(action.output.observed, 'observed outcome');
         history.push({ unit, action, turn: state.turns });
         attempted.add(id);
+        machine.attempted = [...attempted];
+        machine.step = options.fastExamination && action.output.ready === true ? 'examine' : 'decision';
+        examineFirst = machine.step === 'examine';
+        delete machine.pending;
+        delete machine.dispatch;
+        save('action.observed', { unit: id, ...action });
         continue;
       }
       if (output.disposition !== 'examine') throw new Error('Unknown disposition');
+      machine.step = 'examine';
+      delete machine.dispatch;
+      save('decision.examining', { rationale, usage: decision.usage, trace: decision.trace });
+      boundary();
       refresh();
       const candidate = state.candidate;
       if (candidate === lastRejectedCandidate) {
@@ -209,14 +312,36 @@ export async function generate(agent: Agent, options: RunOptions) {
       }
       const archivedCandidate = snapshot(state.workspace, directory, candidate);
       state.snapshot = archivedCandidate;
+      save('candidate.archived', { candidate, snapshot: archivedCandidate });
+      const existing = [...state.evidence];
       const records: Evidence[] = [];
       for (const obligation of anchor.contract.obligations) {
+        boundary();
         const receipt = receipts.find(item => item.obligation === obligation.id && item.candidate === candidate);
-        if (receipt && obligation.examiner !== 'local') { records.push(receipt); continue; }
+        const knownResult = options.journal && existing.find(item => item.obligation === obligation.id &&
+          item.candidate === candidate && (item.verdict !== 'UNPROVEN' || obligation.examiner === 'codex' && item.record));
+        if (receipt && !['local','browser'].includes(obligation.examiner)) { records.push(receipt); continue; }
+        if (knownResult) { records.push(knownResult); continue; }
+        if (options.journal && obligation.examiner === 'codex' && records.some(item => item.verdict === 'FAIL')) {
+          const deferred: Evidence = { obligation: obligation.id, candidate, examiner: obligation.examiner,
+            verdict: 'UNPROVEN', observation: 'Deferred this cloud examination until the observed rejection is repaired.' };
+          records.push(deferred);
+          save('examiner.deferred', deferred);
+          continue;
+        }
+        save('examiner.started', { obligation: obligation.id, candidate, examiner: obligation.examiner });
+        const automated = await options.examine?.({ anchor, obligation, candidate, snapshot: archivedCandidate, directory });
+        if (automated) {
+          if (automated.candidate !== candidate || automated.obligation !== obligation.id) throw new Error('Examiner result does not match the examination job');
+          records.push(automated);
+          state.evidence = [...records];
+          save('examiner.observed', automated);
+          continue;
+        }
         let verdict: Verdict = 'UNPROVEN';
         let observation = 'Required examination: ' + obligation.examination;
         let record: string | undefined;
-        if (obligation.check) {
+        if (obligation.check && obligation.examiner === 'local') {
           record = state.turns + '-check-' + obligation.id + '.json';
           try {
             const result = await localCheck(anchor, obligation, archivedCandidate, options);
@@ -229,13 +354,16 @@ export async function generate(agent: Agent, options: RunOptions) {
             atomic(join(directory, record), { candidate, obligation, error: observation });
           }
         }
-        records.push({ obligation: obligation.id, candidate, verdict, examiner: obligation.examiner, observation, record });
+        const result = { obligation: obligation.id, candidate, verdict, examiner: obligation.examiner, observation, record };
+        records.push(result);
+        state.evidence = [...records];
+        save('examiner.observed', result);
       }
       loadPackage(packageRoot, anchor.id);
       if (candidateId(state.workspace) !== candidate) throw new Error('Candidate changed during examination');
       state.evidence = records;
       refresh();
-      save();
+      save('candidate.examined', { candidate, verdicts: state.verdicts });
       if (Object.values(state.verdicts).every(value => value === 'PASS')) {
         state.status = 'complete';
         state.reason = 'The current candidate passed examination against all three anchors.';
@@ -247,11 +375,14 @@ export async function generate(agent: Agent, options: RunOptions) {
         break;
       }
       lastRejectedCandidate = candidate;
+      machine.rejected = candidate;
+      machine.step = 'decision';
       history.push({ candidate, examination: records, verdicts: state.verdicts });
+      save('candidate.rejected', { candidate, findings: records.filter(record => record.verdict === 'FAIL') });
     }
   } catch (error) {
-    state.status = 'blocked';
-    state.reason = String(error);
+    state.status = error instanceof Boundary ? error.status : options.boundary?.() ?? 'blocked';
+    state.reason = error instanceof Boundary ? 'Operator ' + error.status + ' the run.' : String(error);
   }
   try { refresh(); }
   catch (error) {
@@ -265,6 +396,6 @@ export async function generate(agent: Agent, options: RunOptions) {
     state.status = 'partial';
     state.reason = 'Candidate changed after examination.';
   }
-  save();
+  save('run.' + state.status, { reason: state.reason, verdicts: state.verdicts });
   return { directory, state };
 }
