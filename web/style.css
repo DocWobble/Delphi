@@ -40,3 +40,7 @@ article strong { margin-left:8px; color:var(--accent); } img { max-width:min(100
 #purpose { color:var(--muted); max-width:75ch; font-size:14px; margin-top:7px; }
 dl { display:grid; grid-template-columns:minmax(105px, 150px) minmax(0,1fr); gap:6px 15px; }
 dt { color:var(--muted); } dd { margin:0; } details a { display:inline-block; }
+blockquote { margin:10px 0; padding:4px 11px; border-left:2px solid var(--line); color:var(--muted); }
+blockquote cite { display:block; font-size:.8rem; font-style:normal; }
+article button { margin:8px 0 0 10px; }
+#generated-anchors { max-width:850px; }

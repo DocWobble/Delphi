@@ -172,7 +172,7 @@ export class Controller {
     if (['complete','stopped'].includes(state.status) || !state.snapshot ||
       receipt.anchor !== anchor.id || receipt.candidate !== state.candidate ||
       candidateId(state.snapshot) !== state.candidate || candidateId(state.workspace) !== state.candidate ||
-      !obligation || ['local','browser'].includes(obligation.examiner) ||
+      !obligation || ['local','browser','generated-browser'].includes(obligation.examiner) ||
       !['PASS','FAIL'].includes(receipt.verdict) || !receipt.examiner.trim() || !receipt.observation.trim() ||
       !receipt.bytes.length || receipt.bytes.length > 10_000_000) throw new Error('Receipt is outside the current examination authority');
     const { bytes, anchor: binding, ...observation } = receipt;
@@ -186,6 +186,7 @@ export class Controller {
     state.verdicts = verdicts(anchor, state.evidence, state.candidate);
     if (evidence.verdict === 'FAIL') {
       checkpoint.history.push({ candidate: state.candidate, examination: [evidence] });
+      checkpoint.rejected = state.candidate;
       checkpoint.step = 'decision';
       delete checkpoint.pending;
     }
@@ -194,6 +195,9 @@ export class Controller {
       state.reason = 'The current candidate passed examination against all three anchors.';
     }
     this.journal.record('examiner.receipt', { ...evidence, anchor: binding }, checkpoint);
+    if (evidence.verdict === 'FAIL') {
+      this.journal.record('candidate.rejected', { candidate: state.candidate, findings: [evidence] }, checkpoint);
+    }
     if (state.status === 'complete') this.journal.record('run.complete', { verdicts: state.verdicts }, checkpoint);
   }
 
@@ -236,6 +240,14 @@ export class Controller {
         delete checkpoint.review;
         state.evidence = state.evidence.filter(item => item.obligation !== obligation.id);
         state.evidence.push(evidence);
+        state.verdicts = verdicts(anchor, state.evidence, state.candidate);
+        if (evidence.verdict === 'FAIL') {
+          checkpoint.history.push({ candidate: state.candidate, examination: [evidence] });
+          checkpoint.step = 'decision';
+          checkpoint.rejected = state.candidate;
+          delete checkpoint.pending;
+          this.journal.record('candidate.rejected', { candidate: state.candidate, findings: [evidence] }, checkpoint);
+        }
         this.journal.record('examiner.observed', evidence, checkpoint);
       }).catch(error => {
         delete checkpoint.review;
@@ -294,7 +306,7 @@ export class Controller {
       const path = join(directory, name);
       if (lstatSync(path).isFile()) return [name];
       if (!name.startsWith('exam-')) return [];
-      return readdirSync(path).filter(file => file.endsWith('.png')).map(file => name + '/' + file);
+      return readdirSync(path).filter(file => file.endsWith('.png') || file === 'steps.json').map(file => name + '/' + file);
     });
   }
 }

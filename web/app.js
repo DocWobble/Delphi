@@ -1,13 +1,13 @@
 const $ = id => document.getElementById(id);
 const token = document.querySelector('meta[name=delphi-token]').content;
 const base = '/api/v1';
-let selected, current, anchor, stream, draftId;
+let selected, current, anchor, stream, draftId, proposal, activeTrace;
 let refreshTimer;
 const seen = new Set();
 const labels = {
   'run.created':'Run created', 'run.started':'Controller started', 'agent.dispatched':'Agent dispatched',
   'agent.activity':'Agent tool activity', 'decision.recorded':'Decision recorded', 'decision.examining':'Examination selected',
-  'action.observed':'Action observed', 'candidate.archived':'Candidate archived', 'examiner.started':'Examiner started',
+  'candidate.interim-observation':'Interim evidence', 'action.observed':'Action observed', 'candidate.archived':'Candidate archived', 'examiner.started':'Examiner started',
   'examiner.observed':'Examination observed', 'candidate.examined':'Candidate examined', 'candidate.rejected':'Candidate rejected',
   'run.paused':'Paused', 'run.recovered':'Checkpoint recovered', 'run.complete':'Completed',
   'run.partial':'Awaiting evidence', 'run.blocked':'Blocked', 'run.stopped':'Stopped'
@@ -67,6 +67,40 @@ function updateClock() {
   const deadline = current?.limits?.deadline;
   text('clock', !deadline ? '—' : Math.ceil((deadline < 0 ? -deadline : Math.max(0,deadline-Date.now())) / 1000) + ' s');
 }
+const anchorKinds = [['visual','Visual reference'],['functional','Functional journey'],['adversarial','Adversarial visit']];
+function anchorDescription(item, kind, asset) {
+  const article = node('article');
+  const title = kind === 'visual' ? item.state : kind === 'functional' ? item.journey : item.role;
+  article.append(node('h3',title), node('p',item.standard));
+  const quote = node('blockquote',item.source.excerpt);
+  quote.append(node('cite', 'User ' + item.source.field));
+  article.append(quote);
+  if (kind === 'visual') image(article,asset(item.reference),item.state + ' · ' + item.viewport);
+  else if (kind === 'functional') article.append(node('p',item.startingState),node('p','Expected: ' + item.outcome),node('small',item.evidence));
+  else article.append(node('p',item.scenario),node('p','Authority: ' + item.allowed),node('p','Reject when ' + item.rejection),node('small',item.evidence));
+  return article;
+}
+function selectPane(pane) {
+  document.querySelectorAll('[data-pane]').forEach(button => {
+    $(button.dataset.pane).hidden = button.dataset.pane !== pane;
+    button.setAttribute('aria-pressed',String(button.dataset.pane === pane));
+  });
+}
+function traceFor(id) {
+  activeTrace = id;
+  const label = $('trace-filter');
+  label.replaceChildren(document.createTextNode('Showing decisions and examinations for ' + id + ' '));
+  const clear = node('button','Show all events');
+  clear.onclick = () => {
+    activeTrace = undefined;
+    label.hidden = true;
+    $('events').querySelectorAll('li').forEach(row => { row.hidden = false; });
+  };
+  label.append(clear);
+  label.hidden = false;
+  $('events').querySelectorAll('li').forEach(row => { row.hidden = !row.dataset.anchors.split(',').includes(id); });
+  selectPane('timeline');
+}
 async function refresh(id) {
   const data = await api('/runs/' + id);
   if (selected !== id) return;
@@ -93,18 +127,41 @@ async function refresh(id) {
     !state.evidence.some(result => result.obligation === item.id && result.candidate === state.candidate && result.record));
   $('export').hidden = current.legacy || current.active || state.status === 'running';
   $('export').href = base + '/runs/' + id + '/export';
-  $('obligations').replaceChildren(...anchor.contract.obligations.map(item => {
+  const expectedAsset = name => base + '/anchors/' + anchor.id + '?asset=' + encodeURIComponent(name);
+  function withEvidence(article, item) {
     const observation = state.evidence.find(record => record.obligation === item.id && record.candidate === state.candidate);
-    const article = node('article');
-    const line = node('div', item.anchor + ' · ' + item.id);
-    line.append(node('strong', observation?.verdict ?? 'UNPROVEN'));
-    article.append(line, node('p', item.standard), node('small', item.examiner), node('p', observation?.observation ?? item.examination));
+    const line = node('div',item.id);
+    line.append(node('strong',observation?.verdict ?? 'UNPROVEN'));
+    article.prepend(line);
+    if (observation) article.append(node('p',observation.observation));
     if (observation?.record && !current.legacy) {
       const link = node('a','View evidence'); link.href = artifact(observation.record); article.append(link);
     }
+    if (!current.legacy) {
+      const trace = node('button','Trace this anchor');
+      trace.onclick = () => traceFor(item.id);
+      article.append(trace);
+    }
     return article;
-  }));
-  const options = anchor.contract.obligations.filter(item => !['local','browser'].includes(item.examiner));
+  }
+  $('obligations').replaceChildren(...(anchor.oga ? anchorKinds.map(([kind, title]) => {
+    const section = node('section');
+    section.append(node('h2',title));
+    for (const item of anchor.oga[kind]) section.append(withEvidence(anchorDescription(item,kind,expectedAsset),item));
+    if (kind === 'visual') {
+      const captures = (current.artifacts ?? []).filter(name => name.endsWith('.png') && name.includes(state.candidate));
+      if (captures.length) {
+        section.append(node('h3','Current candidate captures'));
+        for (const name of captures) image(section,artifact(name),name.split('/').at(-1));
+      }
+    }
+    return section;
+  }) : anchor.contract.obligations.map(item => {
+    const article = node('article');
+    article.append(node('p',item.standard),node('small',item.examiner),node('p',item.examination));
+    return withEvidence(article,item);
+  })));
+  const options = anchor.contract.obligations.filter(item => !['local','browser','generated-browser'].includes(item.examiner));
   $('receipt').hidden = current.legacy || current.active || !state.snapshot || !['partial','blocked','paused'].includes(state.status) || !options.length;
   const selection = $('receipt').elements.obligation;
   if (selection.options.length !== options.length || options.some((item,i) => selection.options[i]?.value !== item.id)) {
@@ -124,6 +181,8 @@ async function select(id) {
   stream?.close();
   selected = id;
   seen.clear();
+  activeTrace = undefined;
+  $('trace-filter').hidden = true;
   location.hash = id;
   $('setup').hidden = true;
   $('run').hidden = false;
@@ -164,7 +223,12 @@ async function select(id) {
     }
     const raw = node('details'); raw.append(node('summary','Event data'),node('pre',JSON.stringify(detail,null,2)));
     row.append(raw);
-    const item = node('li'); item.append(row); $('events').prepend(item);
+    const item = node('li');
+    item.dataset.anchors = [...(detail.units?.flatMap(unit => unit.anchors) ?? []),
+      ...(detail.anchors ?? []), ...(detail.obligation ? [detail.obligation] : []),
+      ...(detail.findings?.map(finding => finding.obligation) ?? [])].join(',');
+    item.hidden = Boolean(activeTrace && !item.dataset.anchors.split(',').includes(activeTrace));
+    item.append(row); $('events').prepend(item);
     text('activity', label + (detail.phase ? ' · ' + detail.phase : ''));
     clearTimeout(refreshTimer);
     refreshTimer = setTimeout(() => refresh(id).catch(error => notice(error.message)), 180);
@@ -182,10 +246,7 @@ for (const action of ['start','pause','stop','examine','review']) $(action).oncl
   await refresh(selected);
 });
 document.querySelectorAll('[data-pane]').forEach(button => {
-  button.onclick = () => document.querySelectorAll('[data-pane]').forEach(current => {
-    $(current.dataset.pane).hidden = current !== button;
-    current.setAttribute('aria-pressed', String(current === button));
-  });
+  button.onclick = () => selectPane(button.dataset.pane);
 });
 $('create').onsubmit = attempt(async event => {
   const {id} = await api('/runs', Object.fromEntries(new FormData(event.target)));
@@ -198,63 +259,90 @@ $('receipt').onsubmit = attempt(async event => {
     anchor:state.anchor, candidate:state.candidate, bytes:await bytes(form.get('evidence'))});
   event.target.reset();
 });
+async function pollDraft(id) {
+  if (draftId !== id) return;
+  const item = await api('/drafts/' + id);
+  $('retry-draft').hidden = !item.error;
+  if (['drafting','generating'].includes(item.status)) {
+    text('draft-progress',item.status === 'drafting' ? 'Writing OGA briefs' : 'Generating governing references');
+    setTimeout(() => pollDraft(id).catch(error => notice(error.message)),800);
+    return;
+  }
+  if (!item.generated) {
+    text('draft-progress',item.error ?? 'Draft interrupted');
+    $('review-draft').hidden = false;
+    $('establish').hidden = true;
+    proposal = undefined;
+    return;
+  }
+  proposal = item;
+  text('draft-progress',item.generated.questions.length ? 'Answer the material questions before approving' : 'Review the exact package Delphi generated');
+  $('brief').replaceChildren(...anchorKinds.map(([kind,title]) => {
+    const detail = node('details');
+    detail.append(node('summary',title + ' brief'),node('p',item.draft.brief[kind]));
+    return detail;
+  }));
+  $('draft-images').replaceChildren();
+  item.draft.inputs.mockups.forEach(name => image($('draft-images'),base + '/drafts/' + id + '?asset=' + encodeURIComponent(name),name));
+  $('generated-anchors').replaceChildren(...anchorKinds.map(([kind,title]) => {
+    const section = node('section');
+    section.append(node('h2',title));
+    item.generated[kind].forEach(anchor => section.append(anchorDescription(anchor,kind,name => base + '/drafts/' + id + '?asset=' + encodeURIComponent(name))));
+    return section;
+  }));
+  item.generated.questions.forEach(question => $('generated-anchors').append(node('p',question)));
+  $('anchor-diff').hidden = !item.previous;
+  if (item.previous) {
+    const flatten = record => new Map(anchorKinds.flatMap(([kind]) => record[kind].map(anchor => [anchor.id,anchor])));
+    const before = flatten(item.previous), after = flatten(item.generated);
+    const diffs = [...after].flatMap(([key,value]) => !before.has(key) ? ['Added ' + key] : JSON.stringify(value) !== JSON.stringify(before.get(key)) ? ['Changed ' + key] : []);
+    diffs.push(...[...before.keys()].filter(key => !after.has(key)).map(key => 'Removed ' + key));
+    text('anchor-diff',diffs.join(' · ') || 'The correction changed no anchor content.');
+  }
+  $('review-draft').hidden = false;
+  $('establish').hidden = item.generated.questions.length > 0;
+  $('establish').elements.approved.checked = false;
+  $('create').elements.trial.value = item.metadata.trial ?? '';
+}
 $('draft').onsubmit = attempt(async event => {
   const data = new FormData(event.target);
-  const result = await api('/drafts', {...Object.fromEntries(data), images:await Promise.all(data.getAll('images').map(bytes))});
+  const result = await api('/drafts', {...Object.fromEntries(data),
+    images:await Promise.all(data.getAll('images').filter(file => file.size).map(bytes))});
   draftId = result.id;
-  text('draft-progress','Drafting anchor briefs');
-  async function poll() {
-    if (draftId !== result.id) return;
-    const item = await api('/drafts/' + result.id);
-    if (item.status === 'running') { setTimeout(() => poll().catch(error => notice(error.message)),800); return; }
-    if (!item.draft) { text('draft-progress',item.error ?? 'Draft interrupted'); return; }
-    text('draft-progress','Review the three briefs and resolve outstanding issues');
-    const brief = item.draft.brief;
-    $('brief').replaceChildren(...['visual','functional','adversarial','unresolved'].map(name => {
-      const detail = node('details'); detail.open = name === 'unresolved';
-      detail.append(node('summary',name),node('p',Array.isArray(brief[name]) ? brief[name].join(' · ') : brief[name]));
-      return detail;
-    }));
-    $('draft-images').replaceChildren();
-    item.draft.inputs.mockups.forEach(name => image($('draft-images'), base + '/drafts/' + result.id + '?asset=' + encodeURIComponent(name), name));
-    const anchors = await api('/anchors');
-    $('compare-anchor').replaceChildren(new Option('Select a baseline', ''), ...anchors.map(item => new Option(item.title.slice(0,105) + ' · ' + item.id.slice(0,8), item.id)));
-    $('anchor-diff').hidden = true;
-    $('establish').hidden = false;
-    $('establish').elements.references.value = JSON.stringify({intendedResult:brief.intendedResult,resolutions:brief.unresolved.map(()=>''),
-      obligations:['visual','functional','adversarial'].map(kind => ({id:kind,anchor:kind,standard:'',examination:'',examiner:'operator'}))},null,2);
-    $('create').elements.trial.value = item.metadata.trial ?? '';
-  }
-  await poll();
+  sessionStorage.setItem('delphi-draft-id',draftId);
+  $('review-draft').hidden = true;
+  await pollDraft(draftId);
 });
-$('compare-anchor').onchange = attempt(async () => {
-  const id = $('compare-anchor').value;
-  $('anchor-diff').hidden = !id;
-  if (!id) return;
-  const baseline = await api('/anchors/' + id);
-  const proposed = JSON.parse($('establish').elements.references.value);
-  const old = new Map(baseline.contract.obligations.map(item => [item.id,item]));
-  const next = new Map(proposed.obligations.map(item => [item.id,item]));
-  const differences = [];
-  if (proposed.intendedResult !== baseline.contract.intendedResult) differences.push('Intended result changed');
-  for (const [key,item] of next) {
-    const before = old.get(key);
-    if (!before) differences.push('+ ' + key);
-    else if (['anchor','standard','examination','examiner','check'].some(field => item[field] !== before[field])) differences.push('~ ' + key);
-  }
-  for (const key of old.keys()) if (!next.has(key)) differences.push('− ' + key);
-  text('anchor-diff', (differences.length ? differences.join('\n') : 'Obligation text matches.') + '\nReview both packages’ mockup and examiner files before approving.');
+$('retry-draft').onclick = attempt(async () => {
+  await api('/drafts/' + draftId + '/retry', {review:proposal?.review});
+  await pollDraft(draftId);
+});
+$('revise').onsubmit = attempt(async event => {
+  const data = new FormData(event.target);
+  await api('/drafts/' + draftId + '/revise', { clarification:data.get('clarification'), review:proposal?.review });
+  event.target.reset();
+  $('review-draft').hidden = true;
+  await pollDraft(draftId);
 });
 $('establish').onsubmit = attempt(async event => {
   const data = new FormData(event.target);
-  const checks = await Promise.all(data.getAll('checks').filter(file => file.name).map(async file => ({name:file.name,bytes:await bytes(file)})));
-  const result = await api('/drafts/' + draftId + '/establish', {references:JSON.parse(data.get('references')),checks,approve:data.has('approved')});
+  const result = await api('/drafts/' + draftId + '/establish', {review:proposal.review,approve:data.has('approved')});
   await setup();
   $('create').elements.anchor.value = result.anchor;
-  notice('Anchor package established: ' + result.anchor.slice(0,12));
+  sessionStorage.removeItem('delphi-draft-id');
+  $('review-draft').hidden = true;
+  notice('Anchor package approved · ' + result.anchor.slice(0,12));
 });
 setInterval(updateClock,1000);
 attempt(async () => {
   if (/^#[0-9a-f-]{36}$/.test(location.hash)) await select(location.hash.slice(1));
-  else await setup();
+  else {
+    await setup();
+    const savedDraft = sessionStorage.getItem('delphi-draft-id');
+    if (savedDraft && /^[0-9a-f-]{36}$/.test(savedDraft)) {
+      draftId = savedDraft;
+      $('draft').closest('details').open = true;
+      await pollDraft(draftId);
+    }
+  }
 })();

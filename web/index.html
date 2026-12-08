@@ -25,21 +25,26 @@
 <form id="draft">
 <label>Intent<textarea name="intent" required></textarea></label>
 <label>Stress profile<textarea name="stress" required></textarea></label>
-<label>Visual mockups<input name="images" type="file" accept="image/png,image/jpeg" multiple required></label>
+<label>Visual references (optional)<input name="images" type="file" accept="image/png,image/jpeg" multiple></label>
 <label>Trial allowance ID <small>Optional. Shares a six-dispatch cap across drafting and execution.</small><input name="trial"></label>
 <button class="primary">Draft anchors</button>
 </form>
 <div id="draft-progress" role="status"></div>
-<form id="establish" hidden>
+<button id="retry-draft" hidden>Retry reference generation</button>
+<div id="review-draft" hidden>
 <div id="brief"></div>
 <div id="draft-images"></div>
-<label>Compare with an established package<select id="compare-anchor"></select></label>
-<pre id="anchor-diff" hidden></pre>
-<label>Governing references and resolutions (JSON)<textarea name="references" rows="12" required></textarea></label>
-<label>Approved examiner scripts<input name="checks" type="file" accept=".mjs" multiple></label>
-<label class="inline"><input type="checkbox" required name="approved"> Establish this exact package</label>
-<button class="primary">Establish anchors</button>
+<div id="generated-anchors"></div>
+<p id="anchor-diff" hidden></p>
+<form id="revise">
+<label>Correction or answer<textarea name="clarification" rows="3" required></textarea></label>
+<button>Regenerate references</button>
 </form>
+<form id="establish">
+<label class="inline"><input type="checkbox" required name="approved"> Approve these exact governing references</label>
+<button class="primary">Approve anchor package</button>
+</form>
+</div>
 </details>
 <form id="create">
 <label>Run name<input name="name" maxlength="90" placeholder="Checksum verifier"></label>
@@ -59,7 +64,7 @@
 <div class="stats"><div><small>Anchor package</small><strong id="anchor-id"></strong></div><div><small>Candidate</small><strong id="candidate"></strong></div><div><small>Dispatch allowance</small><strong id="budget"></strong></div><div><small>Time remaining</small><strong id="clock"></strong></div></div>
 <div class="now"><small>Current activity</small><h2 id="activity"></h2><p id="reason"></p></div>
 <div class="tabs" role="group" aria-label="Run views"><button data-pane="timeline" aria-pressed="true">Timeline</button><button data-pane="anchors" aria-pressed="false">Anchors &amp; findings</button><button data-pane="artifacts" aria-pressed="false">Evidence &amp; artifacts</button></div>
-<section id="timeline"><ol id="events"></ol></section>
+<section id="timeline"><p id="trace-filter" hidden></p><ol id="events"></ol></section>
 <section id="anchors" hidden><div id="obligations"></div><details><summary>Governing mockups</summary><div id="mockups"></div></details>
 <form id="receipt" hidden>
 <h2>Record an external observation</h2>

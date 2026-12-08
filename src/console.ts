@@ -7,6 +7,8 @@ import { basename, join } from 'node:path';
 import type { Agent } from './agent.ts';
 import { processResult } from './agent.ts';
 import { draft, establish, loadPackage } from './anchors.ts';
+import { compileAnchors, generatedContract, reviewDigest } from './generated.ts';
+import type { GeneratedAnchors } from './generated.ts';
 import { Controller } from './controller.ts';
 import { candidateId } from './run.ts';
 import { atomic, digest, entries, object, privateDir, readJson, required, tree } from './storage.ts';
@@ -70,6 +72,58 @@ export async function exportRun(controller: Controller, id: string) {
     }
     atomic(join(stage, 'checkpoint.json'), checkpoint);
     atomic(join(stage, 'events.json'), events);
+    if (anchor.oga) {
+      const lines = [
+        '# OGA method record', '', anchor.contract.intendedResult, '',
+        'Established package: `' + anchor.id + '`', '',
+        'Candidate at closeout: `' + state.candidate + '`', '',
+        ...(existsSync(join(anchor.directory, 'OGA.txt')) ? ['[OGA](anchor/OGA.txt) · [AGAE](anchor/AGAE.md) · [Briefs produced by the agent](anchor/draft-transcript.json) · [References produced by the agent](anchor/compilation-transcript.json)', ''] : [])
+      ];
+      for (const group of [anchor.oga.visual, anchor.oga.functional, anchor.oga.adversarial]) {
+        for (const item of group) {
+          const evidence = state.evidence.find(value => value.obligation === item.id && value.candidate === state.candidate);
+          lines.push('## ' + item.id + ' — ' + (evidence?.verdict ?? 'UNPROVEN'), '',
+            'User ' + item.source.field + ': ' + JSON.stringify(item.source.excerpt), '', item.standard, '');
+          if ('reference' in item) lines.push('[Governing visual reference](anchor/' + item.reference + ')', '');
+          if ('journey' in item) lines.push(item.journey, '', 'Expected outcome: ' + item.outcome, '');
+          if ('role' in item) lines.push(item.role + ' — ' + item.scenario, '', 'Examiner authority: ' + item.allowed, '',
+            'Rejection standard: ' + item.rejection, '');
+          const linked = events.filter(event => {
+            const data = object(event.data);
+            return data.obligation === item.id || (Array.isArray(data.anchors) && data.anchors.includes(item.id)) ||
+              (Array.isArray(data.units) && data.units.some(unit => Array.isArray(unit.anchors) && unit.anchors.includes(item.id))) ||
+              (Array.isArray(data.findings) && data.findings.some(finding => finding.obligation === item.id));
+          });
+          if (linked.length) lines.push('Run events in order: ' + linked.map(event => event.sequence + ' ' + event.type).join(' → '), '');
+          for (const event of linked) {
+            const data = object(event.data);
+            if (event.type === 'decision.recorded') {
+              const unit = Array.isArray(data.units) ? data.units[0] : undefined;
+              if (unit) lines.push('- Decision ' + event.sequence + ' (' + String(unit.id) + '). ' +
+                String(unit.strategy) + ' Expected observation: ' + String(unit.success));
+              if (data.respondsTo) lines.push('  Responds to candidate `' + String(object(data.respondsTo).candidate) + '`.');
+            } else if (event.type === 'action.observed') {
+              const detail = object(data.output);
+              lines.push('- Action ' + event.sequence + ' produced candidate `' + String(data.candidate) + '`. ' +
+                String(detail.observed ?? ''));
+              if (typeof data.patch === 'string') lines.push('  [Candidate diff](records/' + data.patch + ')');
+            } else if (event.type === 'examiner.observed' || event.type === 'examiner.receipt' ||
+              event.type === 'candidate.interim-observation') {
+              lines.push('- Observation ' + event.sequence + ' for candidate `' + String(data.candidate) + '`. ' +
+                String(data.observation ?? '').split('\n')[0]);
+              if (typeof data.record === 'string') lines.push('  [Evidence](records/' + data.record + ')');
+            } else if (event.type === 'candidate.rejected') {
+              lines.push('- Rejection ' + event.sequence + ' for candidate `' + String(data.candidate) + '`.');
+            }
+          }
+          if (linked.length) lines.push('');
+          if (evidence) lines.push(evidence.observation, '');
+          if (evidence?.record) lines.push('[Examination record](records/' + evidence.record + ')', '');
+        }
+      }
+      lines.push('Run status: ' + state.status, '', state.reason);
+      writeFileSync(join(stage, 'METHOD.md'), lines.join('\n') + '\n');
+    }
     const files = Object.keys(tree(stage));
     atomic(join(stage, 'checksums.json'), Object.fromEntries(files.map(name => [name, digest(readFileSync(join(stage, name)))])));
     const destination = join(temporary, 'run.zip');
@@ -84,7 +138,7 @@ export async function serve(store: string, requestedPort = 0, agent?: Agent) {
   const token = randomUUID();
   const drafts = join(store, 'drafts');
   privateDir(drafts);
-  const jobs = new Map<string, 'running' | string>();
+  const jobs = new Map<string, string>();
   const streams = new Set<ServerResponse>();
   const server = createServer((request, response) => {
     void handle(request, response).catch(error => {
@@ -93,6 +147,12 @@ export async function serve(store: string, requestedPort = 0, agent?: Agent) {
     });
   });
   let authority = '';
+  function schedule(id: string, root: string, scratch: string, work: () => Promise<void>) {
+    jobs.set(id, 'drafting');
+    rmSync(join(root, 'error.json'), { force: true });
+    void work().catch(error => atomic(join(root, 'error.json'), { error: String(error) }))
+      .finally(() => { jobs.delete(id); rmSync(scratch, { recursive: true, force: true }); });
+  }
   async function handle(request: IncomingMessage, response: ServerResponse) {
     if (request.headers.host !== authority) { reply(response, { error: 'Invalid host' }, 403); return; }
     response.setHeader('Cache-Control', 'no-store');
@@ -131,7 +191,7 @@ export async function serve(store: string, requestedPort = 0, agent?: Agent) {
           if (!path) throw new Error('Visual reference not found');
           response.setHeader('Content-Type', path.endsWith('.png') ? 'image/png' : 'image/jpeg');
           response.end(readFileSync(path));
-        } else reply(response, { id, contract: anchor.contract, draft: anchor.draft, images: anchor.images.map(path => basename(path)) });
+        } else reply(response, { id, contract: anchor.contract, draft: anchor.draft, oga: anchor.oga, images: anchor.images.map(path => basename(path)) });
         return;
       }
     }
@@ -144,21 +204,21 @@ export async function serve(store: string, requestedPort = 0, agent?: Agent) {
         const stress = required(body.stress, 'stress profile');
         const trial = typeof body.trial === 'string' && body.trial.trim() ? body.trial.trim() : undefined;
         const images = entries(body.images, 'mockups').map(decode);
-        if (!images.length || images.length > 12) throw new Error('Supply 1–12 mockups');
+        if (images.length > 12) throw new Error('Supply up to 12 mockups');
         privateDir(destination);
-        atomic(join(destination, 'metadata.json'), { trial });
+        atomic(join(destination, 'metadata.json'), { trial, generated: true });
         const scratch = mkdtempSync(join(tmpdir(), 'delphi-draft-'));
         const files = images.map((bytes, index) => {
           const path = join(scratch, index + '.image');
           writeFileSync(path, bytes, { mode: 0o600 });
           return path;
         });
-        jobs.set(draftId, 'running');
-        void draft(controller.budgetedAgent(trial), scratch, intent, stress, files, destination)
-          .then(() => jobs.delete(draftId)).catch(error => {
-            atomic(join(destination, 'error.json'), { error: String(error) });
-            jobs.delete(draftId);
-          }).finally(() => rmSync(scratch, { recursive: true, force: true }));
+        const agent = controller.budgetedAgent(trial);
+        schedule(draftId, destination, scratch, async () => {
+          await draft(agent, scratch, intent, stress, files, destination);
+          jobs.set(draftId, 'generating');
+          await compileAnchors(agent, scratch, destination);
+        });
         reply(response, { id: draftId }, 202);
         return;
       }
@@ -167,18 +227,65 @@ export async function serve(store: string, requestedPort = 0, agent?: Agent) {
         if (request.method === 'GET') {
           const asset = url.searchParams.get('asset');
           if (asset !== null) {
-            if (!/^mockup-[0-9]+\.(png|jpg)$/.test(asset)) throw new Error('Invalid mockup name');
+            if (!/^(mockup-[0-9]+\.(png|jpg)|view-[A-Za-z0-9_-]+\.png)$/.test(asset)) throw new Error('Invalid mockup name');
             response.setHeader('Content-Type', asset.endsWith('.png') ? 'image/png' : 'image/jpeg');
             response.end(readFileSync(join(root, asset)));
             return;
           }
-          if (existsSync(join(root, 'draft.json'))) reply(response, { draft: readJson(join(root, 'draft.json')), metadata: readJson(join(root, 'metadata.json')) });
+          if (jobs.has(id)) reply(response, { status: jobs.get(id) });
           else if (existsSync(join(root, 'error.json'))) reply(response, readJson(join(root, 'error.json')));
-          else reply(response, { status: jobs.get(id) ?? 'interrupted' });
+          else if (existsSync(join(root, 'draft.json'))) {
+            const generated = existsSync(join(root, 'generated.json')) ? readJson(join(root, 'generated.json')) : undefined;
+            reply(response, { draft: readJson(join(root, 'draft.json')), metadata: readJson(join(root, 'metadata.json')),
+              generated, review: generated ? reviewDigest(root) : undefined,
+              previous: generated && (generated as GeneratedAnchors).parent
+                ? readJson(join(root, 'revisions', (generated as GeneratedAnchors).parent!, 'generated.json')) : undefined });
+          } else reply(response, { status: 'interrupted' });
+          return;
+        }
+        if (request.method === 'POST' && ['revise', 'retry'].includes(action)) {
+          const input = await payload(request);
+          if (jobs.has(id)) throw new Error('Wait for the current draft');
+          const metadata = object(readJson(join(root, 'metadata.json')));
+          if (metadata.generated !== true) throw new Error('Start a new generated draft for this legacy package');
+          if (action === 'retry' && !existsSync(join(root, 'error.json'))) throw new Error('There is no failed compilation to retry');
+          const clarification = action === 'retry' ? '' : required(input.clarification, 'correction or answer');
+          if (clarification.length > 12000) throw new Error('Correction is too long');
+          const earlier = existsSync(join(root, 'generated.json')) ? readJson(join(root, 'generated.json')) as GeneratedAnchors : undefined;
+          if (earlier && action === 'revise' && input.review !== reviewDigest(root)) throw new Error('Refresh the current proposal before revising');
+          const previous = earlier ? reviewDigest(root) : undefined;
+          if (earlier) privateDir(join(root, 'revisions', previous!));
+          if (earlier) {
+            cpSync(join(root, 'generated.json'), join(root, 'revisions', previous!, 'generated.json'));
+            for (const image of new Set(earlier.visual.map(view => view.reference))) cpSync(join(root, image), join(root, 'revisions', previous!, image));
+          }
+          const pendingPath = join(root, 'pending-clarification.json');
+          const accumulated = action === 'retry' && existsSync(pendingPath)
+            ? required(readJson(pendingPath), 'pending clarification')
+            : [earlier?.clarification, clarification].filter(Boolean).join('\n');
+          if (accumulated) atomic(pendingPath, accumulated);
+          const scratch = mkdtempSync(join(tmpdir(), 'delphi-draft-'));
+          schedule(id, root, scratch, async () => {
+            jobs.set(id, 'generating');
+            await compileAnchors(controller.budgetedAgent(typeof metadata.trial === 'string' ? metadata.trial : undefined), scratch, root,
+              accumulated, previous);
+            rmSync(pendingPath, { force: true });
+          });
+          reply(response, { id }, 202);
           return;
         }
         if (request.method === 'POST' && action === 'establish') {
           const body = await payload(request);
+          const metadata = object(readJson(join(root, 'metadata.json')));
+          if (jobs.has(id) || existsSync(join(root, 'error.json'))) throw new Error('Anchors are not ready for approval');
+          if (metadata.generated === true) {
+            if (body.approve !== true || body.review !== reviewDigest(root)) throw new Error('Approve the exact current review digest');
+            const references = join(root, 'references.json');
+            atomic(references, generatedContract(root));
+            const anchor = establish(join(store, 'anchors'), root, references, true, readJson(join(root, 'generated.json')) as GeneratedAnchors);
+            reply(response, { anchor });
+            return;
+          }
           const references = object(body.references);
           for (const value of entries(body.checks ?? [], 'checks')) {
             const check = object(value);
@@ -187,8 +294,7 @@ export async function serve(store: string, requestedPort = 0, agent?: Agent) {
             writeFileSync(join(root, name), decode(check.bytes), { mode: 0o600 });
           }
           atomic(join(root, 'references.json'), references);
-          const anchor = establish(join(store, 'anchors'), root, join(root, 'references.json'), body.approve === true);
-          reply(response, { anchor });
+          reply(response, { anchor: establish(join(store, 'anchors'), root, join(root, 'references.json'), body.approve === true) });
           return;
         }
       }

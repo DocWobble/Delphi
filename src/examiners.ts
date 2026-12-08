@@ -1,9 +1,11 @@
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { join } from 'node:path';
 import { processResult } from './agent.ts';
 import type { Agent } from './agent.ts';
 import { schema, stringSchema } from './anchors.ts';
+import { browserSteps, probeSchema } from './generated.ts';
+import type { BrowserStep } from './generated.ts';
 import { atomic, digest, object, required } from './storage.ts';
 import type { Evidence, Examination } from './run.ts';
 
@@ -15,26 +17,58 @@ export async function examineJob(input: Examination, agent: Agent, deadline: num
   const record = prefix + '.json';
   const base = { obligation: obligation.id, examiner: obligation.examiner, candidate, record };
   if (obligation.examiner === 'codex') {
-    // The independent reviewer identifies observations. The operator validates the finding or
-    // reruns the proposed probe before supplying a verdict.
     try {
+      const visit = anchor.oga?.adversarial.find(item => item.id === obligation.id);
+      const existing = visit && anchor.oga?.functional.filter(journey => visit.mayVary.includes(journey.id));
       const result = await agent.run({
         phase: 'independent-examination', workspace: snapshot, write: false, images: anchor.images, deadline, signal,
-        schema: schema({ observation: stringSchema, reproduction: stringSchema, limitation: stringSchema }),
-        prompt: 'Independently inspect this frozen candidate using read-only tools. Investigate beyond rehearsed cases within exam authority. Report observations, reproduction, and limitations. Do not modify anything or issue a verdict.\n' +
-          JSON.stringify({ contract: anchor.contract, examination: obligation, candidate })
+        schema: schema({ observation: stringSchema, reproduction: stringSchema, limitation: stringSchema,
+          ...(visit ? { basedOn: stringSchema, probe: probeSchema } : {}) }),
+        prompt: 'Independently examine this candidate. You are an external visitor, not the builder. Choose a fresh variation and investigate beyond rehearsed cases within the allowed authority. Report only observed facts as observations, and label suspicions. Do not modify artifacts or issue an acceptance verdict. ' +
+          (visit ? 'Propose an executable browser probe when useful (or []). A probe grounded in an approved variable journey uses basedOn=the journey ID and reproduces every step verbatim except for substituting fresh fill inputs; all selectors and expected observations stay fixed. Other probes use basedOn="". Report the material rejection the probe could expose.\n' : '\n') +
+          JSON.stringify({ examination: obligation, visit, variableJourneys: existing, candidate })
       });
       atomic(join(directory, record), result);
       const output = object(result.output);
-      return { ...base, verdict: 'UNPROVEN', observation: [required(output.observation, 'observation'),
-        required(output.reproduction, 'reproduction'), required(output.limitation, 'limitation')].join('\n') +
-        '\nOperator adjudication is required for this independent observation.' };
+      const message = [required(output.observation, 'observation'), required(output.reproduction, 'reproduction'),
+        required(output.limitation, 'limitation')].join('\n');
+      if (visit) {
+        const probe = browserSteps(output.probe);
+        if (probe.some(step => ['text','value','visible','absent'].includes(step.action))) {
+          const journey = existing?.find(item => item.id === output.basedOn);
+          const permitted = journey && journey.steps.length === probe.length &&
+            probe.some((step, index) => step.action === 'fill' && step.value !== journey.steps[index].value) &&
+            probe.every((step, index) => {
+              const approved = journey.steps[index];
+              return step.action === approved.action && step.selector === approved.selector &&
+                (step.action === 'fill' || step.value === approved.value);
+            });
+          const observation = await browserJob(input, deadline, signal, probe);
+          if (permitted && observation.verdict === 'FAIL') return {
+            ...observation, observation: message + '\nProtected fresh-input probe reproduced an approved rejection condition.\n' + observation.observation
+          };
+          return { ...base, verdict: 'UNPROVEN', observation: message +
+            '\nProtected probe: ' + observation.observation + '\nFurther adjudication is required for this visit.',
+            recordDigest: digest(readFileSync(join(directory, record))) };
+        }
+      }
+      return { ...base, verdict: 'UNPROVEN', observation: message + '\nOperator adjudication is required for this independent observation.',
+        recordDigest: digest(readFileSync(join(directory, record))) };
     } catch (error) {
       atomic(join(directory, record), { error: String(error) });
       return { ...base, verdict: 'UNPROVEN', observation: String(error) };
     }
   }
-  if (obligation.examiner !== 'browser' || !obligation.check) return undefined;
+  if (obligation.examiner !== 'generated-browser' && (obligation.examiner !== 'browser' || !obligation.check)) return undefined;
+  return browserJob(input, deadline, signal);
+}
+
+async function browserJob(input: Examination, deadline: number, signal: AbortSignal, probe?: BrowserStep[]): Promise<Evidence> {
+  const { anchor, obligation, candidate, snapshot, directory } = input;
+  const prefix = 'exam-' + obligation.id + '-' + candidate + (probe ? '-probe' : input.interim ? '-interim' : '');
+  const record = prefix + '.json';
+  const base = { obligation: obligation.id, examiner: obligation.examiner, candidate, record };
+  const generated = obligation.examiner === 'generated-browser' || probe !== undefined;
   const output = join(directory, prefix);
   mkdirSync(output, { mode: 0o700, recursive: true });
   const args = ['--unshare-all', '--die-with-parent', '--new-session', '--clearenv',
@@ -45,10 +79,12 @@ export async function examineJob(input: Examination, agent: Agent, deadline: num
     '--ro-bind', process.execPath, '/node', '--ro-bind', runtime, '/node_modules',
     '--ro-bind', snapshot, '/candidate', '--ro-bind', anchor.directory, '/anchor',
     '--bind', output, '/evidence', '--chdir', '/candidate',
-    '/node', '/anchor/checks/' + obligation.check, '/candidate', '/anchor', '/evidence'];
+    ...(generated ? ['/node', '/anchor/browser-journey.mjs', obligation.id,
+      ...(probe ? [JSON.stringify({ steps: probe })] : [])]
+      : ['/node', '/anchor/checks/' + obligation.check, '/candidate', '/anchor', '/evidence'])];
   try {
     const result = await processResult('bwrap', args, { cwd: snapshot, signal, deadline: Math.min(Date.now() + 45000, deadline) });
-    const details = JSON.stringify({ ...result, executable: 'bwrap', arguments: args, candidate, anchor: anchor.id });
+    const details = JSON.stringify({ ...result, executable: 'bwrap', arguments: args, candidate, anchor: anchor.id, runnerHash: generated ? digest(readFileSync(join(anchor.directory, 'browser-journey.mjs'))) : undefined });
     writeFileSync(join(directory, record), details, { mode: 0o600 });
     return {
       ...base, recordDigest: digest(details),
