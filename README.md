@@ -1,5 +1,9 @@
 # Delphi
 
+**Release status:** public developer preview. Delphi turns a reviewed specification into a content-hashed execution contract, dispatches coding agents within explicit limits, and tracks independent verification receipts against the exact candidate. Includes a local run console, examples and regression tests.
+
+[Quick start](#run) · [Live console](#live-run-console) · [Method documents](method/)
+
 A local Node 22+ controller for Oracular Generative Anchoring and Anchor-Governed Autonomous Execution. The first cloud adapter invokes the installed Codex CLI using its existing ChatGPT sign-in. A provider-neutral `Agent` interface owns the boundary between the controller and the agent runner.
 
 ## Run
@@ -9,7 +13,8 @@ On Linux, install Node 22+, Codex CLI, `flock`, and `bwrap` (for protected local
 ```sh
 npm ci
 codex login status
-oga() { node --experimental-strip-types /absolute/path/to/anchor-generate-harness/src/cli.ts "$@"; }
+DELPHI_ROOT="$PWD" # run from the cloned repository root
+oga() { node --experimental-strip-types "$DELPHI_ROOT/src/cli.ts" "$@"; }
 
 oga anchor draft --intent intent.md --stress stress.md --mockup board.png --out ./draft
 oga anchor establish --draft ./draft --references references.json --approve
