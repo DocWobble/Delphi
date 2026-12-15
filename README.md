@@ -19,7 +19,7 @@ delphi install-hooks
 delphi activate
 codex
 ```
-Review/trust the new project hooks with `/hooks` in Codex; restart/resume if needed for hook discovery. Tell Codex to build the approved Delphi contracts. Codex retains its ordinary terminal, tools, authentication, permissions, approvals, and rate-limit behavior. Delphi never runs `codex exec` in v0.2. It observes turn-end reports and supplies the next anchor-oriented prompt via the native Stop hook. `delphi pause` or Ctrl-C in the native session suspends coaching; `delphi activate` rearms it for a user-started session. The dashboard does not own or interrupt Codex.
+Review/trust the new project hooks with `/hooks` in Codex; restart/resume if needed for hook discovery. In the existing terminal, issue the first build prompt after arming coaching (or launch the native CLI with `codex "Build the approved Delphi contracts"`). A hook cannot wake an idle session by itself. Codex retains its ordinary terminal, tools, authentication, permissions, approvals, and rate-limit behavior. Delphi never runs `codex exec` in v0.2. It observes turn-end reports and supplies the next anchor-oriented prompt via the native Stop hook. `delphi pause` or Ctrl-C in the native session suspends coaching; `delphi activate` rearms it for a user-started session. The dashboard does not own or interrupt Codex.
 
 Export without coaching:
 ```sh

@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
-import {get,save,dir,verifyImages,entries,root} from './project.mjs';
+import {get,save,dir,verifyApproved,entries,root} from './project.mjs';
 import {coach} from './coach.mjs';
 const script=fileURLToPath(import.meta.url);
 const quote=s=>"'"+s.replaceAll("'","'\\''")+"'";
@@ -22,13 +22,14 @@ export function install(r){
   fs.writeFileSync(p,JSON.stringify(cfg,null,2)+'\n',{mode:0o600});return p;
 }
 export function handle(r,event){
-  if(!event.cwd||root(event.cwd)!==r||typeof event.session_id!=='string'||!event.session_id)return {};
+  if(!event.cwd||typeof event.session_id!=='string'||!event.session_id)return {};
+  try{if(root(event.cwd)!==r)return {};}catch{return {};}
   const s=get(r);
   if(!s.active||!s.approved||s.session&&s.session!==event.session_id)return {};
   const name=event.hook_event_name;
   if(!['SessionStart','UserPromptSubmit','Stop','Interrupt','SessionEnd'].includes(name))return {};
   if(name==='Interrupt'||name==='SessionEnd'){if(s.session!==event.session_id)return {};s.active=false;s.session=null;s.status='paused';s.reason=name;save(r,s);return {};}
-  verifyImages(r,s);
+  try{verifyApproved(r,s);}catch(e){s.status='blocked';s.active=false;s.reason=e.message;save(r,s);return {systemMessage:'Delphi paused: '+e.message};}
   if(!s.session&&name==='Stop')return {systemMessage:'Delphi is waiting for an interactive session start or user prompt.'};
   s.session=event.session_id;
   if(name==='SessionStart'||name==='UserPromptSubmit'){

@@ -70,8 +70,15 @@ export function approve(r,expected){
   materialize(r,s,path.join(dir(r),'approved'));save(r,s);return s;
 }
 export function exportPackage(r,target){
-  const s=get(r);if(!s.approved)throw Error('No approved package');verifyImages(r,s);
+  const s=get(r);if(!s.approved)throw Error('No approved package');verifyApproved(r,s);
   if(fs.existsSync(target))throw Error('Export destination must not exist');materialize(r,s,target);
 }
-export function activate(r){const s=get(r);if(!s.approved||!['approved','paused','blocked','waiting for session'].includes(s.status))throw Error('Approve the current contracts or pause first');verifyImages(r,s);s.active=true;s.session=null;s.status='waiting for session';s.stalls=0;s.lastTurn=null;save(r,s);}
-export function pause(r){const s=get(r);s.active=false;s.session=null;s.status='paused';save(r,s);}
+export function verifyApproved(r,s){
+  if(!s.approved||s.approved.digest!==digest({...s,proposal:s.approved.oracles}))throw Error('Approved contract metadata changed');
+  verifyImages(r,s);
+  const destination=path.join(dir(r),'approved');const {f,a}=markdown(s,s.approved.oracles);
+  for(const [name,expected] of Object.entries({'functional.md':f,'adversarial.md':a,'intent.md':s.intent,'environment.md':s.environment,'handoff.md':handoff(s)}))if(fs.readFileSync(path.join(destination,name),'utf8')!==expected)throw Error('Approved contract changed: '+name);
+  for(const a of s.images)if(hash(fs.readFileSync(path.join(destination,'visual',a.name)))!==a.sha)throw Error('Approved image changed: '+a.name);
+}
+export function activate(r){const s=get(r);if(!s.approved||s.approved.digest!==digest(s)||!['approved','paused','blocked','waiting for session'].includes(s.status))throw Error('Approve the current contracts or pause first');verifyApproved(r,s);s.active=true;s.session=null;s.status='waiting for session';s.stalls=0;s.lastTurn=null;save(r,s);}
+export function pause(r){const s=get(r);if(!s.active)return;s.active=false;s.session=null;s.status='paused';save(r,s);}

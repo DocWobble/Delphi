@@ -27,3 +27,25 @@ test('blockers and interrupts yield without trapping the terminal',t=>{
 test('unsupported claims do not complete and stagnant coaching yields',t=>{
  const r=fixture(t);approve(r,propose(r,proposal));activate(r);handle(r,event(r,'SessionStart'));handle(r,event(r,'Stop',{turn_id:'1',last_assistant_message:report([{...update('F1'),evidence:''}],true)}));assert.equal(get(r).progress.F1.state,'working');handle(r,event(r,'Stop',{turn_id:'2',last_assistant_message:'Done'}));handle(r,event(r,'Stop',{turn_id:'3',last_assistant_message:'Done'}));assert.equal(get(r).status,'paused');
 });
+
+test('pending revision cannot be bypassed by pause; changed contracts are detected',t=>{
+ const r=fixture(t);approve(r,propose(r,proposal));feedback(r,'Change it');
+ assert.throws(()=>activate(r));
+ const d=propose(r,{...proposal,jointAcceptance:'New outcome'});approve(r,d);
+ fs.appendFileSync(path.join(r,'.delphi','approved','functional.md'),'\nAltered');
+ assert.throws(()=>activate(r),/Approved contract changed/);
+});
+test('review console serves executable browser script and checks stale approval',async t=>{
+ const r=fixture(t);const d=propose(r,proposal);
+ const {serve}=await import('../src/v02/console.mjs');const {Script}=await import('node:vm');
+ const server=await serve(r);t.after(()=>new Promise(resolve=>server.close(resolve)));
+ const url=server.delphiUrl;
+ const html=await (await fetch(url)).text();
+ assert.match(html,/Oracle proposal/);
+ const js=html.match(/<script>([\s\S]*?)<\/script>/)[1];assert.doesNotThrow(()=>new Script(js));
+ const state=await (await fetch(url+'/state')).json();assert.equal(state.digest,d);
+ const post=(route,body)=>fetch(url+'/'+route,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+ assert.equal((await post('approve',{digest:'stale'})).status,400);
+ assert.equal((await post('approve',{digest:d})).status,200);
+ assert.equal(get(r).status,'approved');
+});
