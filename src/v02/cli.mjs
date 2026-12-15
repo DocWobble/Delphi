@@ -6,20 +6,31 @@ import {init,root,get,propose,approve,feedback,markdown,digest,activate,pause,ex
 import {install} from './hooks.mjs';
 const [cmd,...args]=process.argv.slice(2);
 try{
-  if(!cmd||cmd==='help'){console.log('Delphi 0.2 — init NAME INTENT_FILE ENVIRONMENT_FILE [MOCKUPS...] | install-skill [--project] | propose FILE | review | feedback TEXT | approve DIGEST | export DIR | install-hooks | activate | pause | show | console');}
+  if(!cmd||cmd==='help'){console.log('Delphi 0.2 — init NAME INTENT_FILE ENVIRONMENT_FILE [MOCKUPS...] | install-skill [--project] [--replace] | compile | propose FILE | review | feedback TEXT | approve DIGEST | export DIR | install-hooks | activate | pause | show | console');}
   else if(cmd==='install-skill'){
     const home=process.env.HOME||process.env.USERPROFILE;if(!home)throw Error('Home directory unavailable');
     const target=path.join(args.includes('--project')?process.cwd():home,'.agents','skills','delphi');
-    if(fs.existsSync(target))throw Error('Skill already exists at '+target+'; inspect and replace manually to upgrade.');
+    if(fs.existsSync(target)){
+      if(!args.includes('--replace'))throw Error('Skill already exists at '+target+'; use --replace to update it with a backup.');
+      const backup=path.join(path.dirname(path.dirname(target)),'delphi-skill-backups',String(Date.now()));
+      fs.mkdirSync(path.dirname(backup),{recursive:true});
+      fs.renameSync(target,backup);
+      console.log('Previous skill backed up at '+backup);
+    }
     fs.mkdirSync(path.dirname(target),{recursive:true});
     fs.cpSync(fileURLToPath(new URL('../../skills/delphi/',import.meta.url)),target,{recursive:true,errorOnExist:true,force:false});
     console.log('Installed '+target+'. Start Codex normally and invoke $delphi.');
   }else if(cmd==='init'){console.log(JSON.stringify(init(process.cwd(),args[0],args[1],args[2],args.slice(3)),null,2));}
   else {
     const r=root();
-    if(cmd==='propose')console.log(propose(r,read(args[0])));
+    if(cmd==='compile'){
+      const {compile}=await import('./compiler.mjs');
+      console.error('Delphi: fresh Codex oracle extrapolation session');
+      const result=await compile(r);
+      console.log(result.functional+'\n'+result.adversarial+'\nReview digest: '+result.digest);
+    }else if(cmd==='propose')console.log(propose(r,read(args[0])));
     else if(cmd==='review'){const s=get(r);if(!s.proposal)throw Error('No proposal yet');const {f,a}=markdown(s);console.log(f+'\n'+a+'\nReview digest: '+digest(s));}
-    else if(cmd==='feedback'){feedback(r,args.join(' '));console.log('Feedback recorded. Ask Codex to revise the oracles.');}
+    else if(cmd==='feedback'){feedback(r,args.join(' '));console.log('Feedback recorded. Run delphi compile to extrapolate the revised oracles.');}
     else if(cmd==='approve'){approve(r,args[0]);console.log('Approved. Export or activate coaching.');}
     else if(cmd==='export'){exportPackage(r,path.resolve(args[0]));console.log('Exported approved contracts.');}
     else if(cmd==='install-hooks'){console.log(install(r)+'\nReview the hooks using /hooks in Codex. Delphi will not change tool permissions.');}

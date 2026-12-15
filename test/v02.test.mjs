@@ -49,3 +49,36 @@ test('review console serves executable browser script and checks stale approval'
  assert.equal((await post('approve',{digest:d})).status,200);
  assert.equal(get(r).status,'approved');
 });
+
+test('fresh compiler receives the exact input and full qualitative example, not a deficient draft',async t=>{
+ const r=fixture(t);propose(r,proposal);
+ const {compile}=await import('../src/v02/compiler.mjs');
+ let scratch;
+ const output=await compile(r,async opts=>{
+  scratch=opts.cwd;assert.notEqual(opts.cwd,r);
+  assert.match(opts.prompt,/extrapolation exercise, not a summary/i);
+  assert.match(opts.prompt,/The impatient multitasker/);
+  assert.match(opts.prompt,/The inhospitable browsing environment/);
+  assert.match(opts.prompt,/"intent": "a tool"/);
+  assert.doesNotMatch(opts.prompt,/"previousProposal"/);
+  assert.equal(opts.images.length,0);
+  assert(fs.existsSync(opts.schemaPath));
+  return {...proposal,functional:[{...proposal.functional[0],narrative:'An expanded sequence of actual behavior.\\n\\nA second connected paragraph.'.replaceAll('\\n','\n')}]};
+ });
+ assert.match(output.functional,/A second connected paragraph/);
+ assert.equal(get(r).status,'review');assert.equal(get(r).approved,null);
+ assert(!fs.existsSync(scratch));
+});
+test('compiler preserves revision feedback and rejects failure or stale results without overwriting',async t=>{
+ const r=fixture(t);const d=propose(r,proposal);feedback(r,'Expand the adverse encounter');
+ const {compile}=await import('../src/v02/compiler.mjs');
+ await assert.rejects(compile(r,async()=>{throw Error('quota')}),/quota/);
+ assert.equal(digest(get(r)),d);assert.equal(get(r).status,'revision requested');
+ await assert.rejects(compile(r,async opts=>{
+  assert.match(opts.prompt,/"previousProposal"/);assert.match(opts.prompt,/Expand the adverse encounter/);
+  feedback(r,'Newer correction');return proposal;
+ }),/Project changed/);
+ assert.equal(get(r).feedback.at(-1).message,'Newer correction');
+ const result=await compile(r,async()=>({...proposal,jointAcceptance:'Revised outcome'}));
+ assert.notEqual(result.digest,d);assert.equal(get(r).status,'review');
+});
