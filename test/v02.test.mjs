@@ -82,3 +82,25 @@ test('compiler preserves revision feedback and rejects failure or stale results 
  const result=await compile(r,async()=>({...proposal,jointAcceptance:'Revised outcome'}));
  assert.notEqual(result.digest,d);assert.equal(get(r).status,'review');
 });
+
+test('approval handoff starts in original thread and user hook routes outside project cwd',async t=>{
+ const r=fixture(t);const home=path.join(r,'fake-home');
+ approve(r,propose(r,proposal));
+ const {begin,lookup}=await import('../src/v02/session.mjs');const {route}=await import('../src/v02/hooks.mjs');
+ assert.match(begin(r,'existing-thread',home),/BEGIN BUILD NOW/);
+ assert.equal(get(r).status,'building');assert.equal(get(r).session,'existing-thread');assert.equal(get(r).hookObserved,false);
+ assert.equal(lookup('existing-thread',home),r);
+ const outside={cwd:path.dirname(r),session_id:'existing-thread',hook_event_name:'Stop',turn_id:'1',last_assistant_message:report([update('F1')])};
+ assert.deepEqual(route({...outside,session_id:'stranger'},home),{});
+ assert.equal(route(outside,home).decision,'block');assert.equal(get(r).hookObserved,true);assert.equal(get(r).progress.F1.state,'demonstrated');
+ route({...outside,hook_event_name:'Interrupt'},home);assert.equal(get(r).active,false);assert.deepEqual(route(outside,home),{});
+ install(r,{user:true,home});install(r,{user:true,home});const config=JSON.parse(fs.readFileSync(path.join(home,'hooks.json'),'utf8'));assert.equal(config.hooks.Stop.length,1);
+});
+test('already approved waiting project begins even without available hook or thread ID',async t=>{
+ const r=fixture(t);approve(r,propose(r,proposal));activate(r);
+ const {begin,reportProgress}=await import('../src/v02/session.mjs');
+ assert.match(begin(r,'',path.join(r,'fake-home')),/Start work anyway/);
+ assert.equal(get(r).status,'building');assert.equal(get(r).hookObserved,false);
+ assert.equal(reportProgress(r,report([update('F1')]),'').decision,'block');
+ assert.equal(get(r).progress.F1.state,'demonstrated');
+});
